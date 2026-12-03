@@ -1,0 +1,35 @@
+#pragma once
+
+#include "Texture.hpp"
+
+#include <SDL3/SDL_render.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+namespace hackathon {
+
+class AssetManager {
+public:
+    AssetManager() = default;
+    ~AssetManager();
+
+    AssetManager(const AssetManager&) = delete;
+    AssetManager& operator=(const AssetManager&) = delete;
+
+    bool init(SDL_Renderer* renderer);
+    void shutdown();
+
+    bool loadAll();
+    bool loadTexture(const std::string& key, const std::string& relativePath);
+    [[nodiscard]] const Texture* getTexture(const std::string& key) const;
+
+private:
+    std::filesystem::path assetRoot_;
+    SDL_Renderer* renderer_ = nullptr;
+    std::unordered_map<std::string, std::unique_ptr<Texture>> textures_;
+};
+
+}

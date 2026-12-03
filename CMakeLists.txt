@@ -38,8 +38,20 @@ else()
     target_compile_options(hackathon2026 PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+if(MINGW)
+    target_link_options(hackathon2026 PRIVATE -static)
+endif()
+
 sdl3_copy_runtime_libs(copy_sdl3_runtime)
 add_dependencies(hackathon2026 copy_sdl3_runtime)
+
+add_custom_target(copy_assets ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:hackathon2026>/assets"
+    COMMENT "Copying assets"
+)
+add_dependencies(hackathon2026 copy_assets)
 
 enable_testing()
 
@@ -58,6 +70,10 @@ if(MSVC)
     target_compile_options(sdl_smoke PRIVATE /W4 /permissive-)
 else()
     target_compile_options(sdl_smoke PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(MINGW)
+    target_link_options(sdl_smoke PRIVATE -static)
 endif()
 
 if(UNIX AND NOT APPLE)

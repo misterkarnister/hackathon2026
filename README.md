@@ -38,9 +38,10 @@ sudo pacman -S --needed mingw-w64-gcc wine
    - Windows: `windows-debug` or `windows-release`
    - Linux, cross-building a Windows binary: `windows-mingw-debug` or
      `windows-mingw-release`
-4. Build with **CMake: Build** or `Ctrl+Shift+B`.
-5. Run from the terminal or use the launch configurations in
-   `Run and Debug`.
+4. Build with `Ctrl+Shift+B` (runs the selected CMake workflow) or
+   **CMake: Build**.
+5. Press `F5` and choose the matching launch configuration, or run from the
+   terminal.
 
 Build outputs:
 
@@ -54,7 +55,24 @@ Build outputs:
 | `windows-mingw-release` | `build/windows-release/hackathon2026.exe` |
 
 SDL runtime libraries are copied next to the executable after every build, so
-no `PATH` or `LD_LIBRARY_PATH` changes are required.
+no `PATH` or `LD_LIBRARY_PATH` changes are required. Runtime assets from
+`assets/` are copied next to the executable too, so the game can be launched
+from any working directory.
+
+## Game skeleton
+
+The current entry point opens a resizable 1280x720 window, initializes SDL3,
+SDL3_ttf, SDL3_mixer, and SDL3_net, loads `assets/textures/placeholder.png`
+through `AssetManager`, and renders it centered. Press `Esc` or close the
+window to quit.
+
+The reusable pieces are:
+
+- `SdlContext` initializes and shuts down the SDL3 libraries with RAII.
+- `Texture` owns an `SDL_Texture` and exposes size and rendering helpers.
+- `AssetManager` resolves executable-relative assets and caches textures.
+- `Timer` provides stopwatch timing plus frame delta and FPS values.
+- `Game` owns the window, renderer, assets, event loop, and update/render hooks.
 
 ## Command-line builds
 
@@ -63,11 +81,13 @@ no `PATH` or `LD_LIBRARY_PATH` changes are required.
 cmake --preset linux-debug
 cmake --build --preset linux-debug
 ctest --preset linux-debug
+./build/linux-debug/hackathon2026
 
 # Windows (run in an x64 Native Tools Command Prompt, or use VS Code)
 cmake --preset windows-debug
 cmake --build --preset windows-debug
 ctest --preset windows-debug
+build\windows-debug\hackathon2026.exe
 
 # Cross-compile Windows binaries from Linux
 cmake --preset windows-mingw-debug
@@ -154,3 +174,5 @@ the local Arch installation. Review the diff before committing an upgrade.
   `lib/windows-x64/optional/` and copied next to the executable.
 - Cross-built Windows binaries cannot be debugged directly with the Linux
   launch configuration; run them with Wine or build natively on Windows.
+- MinGW cross builds statically link the GCC C++ runtime, so no MinGW runtime
+  DLLs need to be shipped. The SDL DLLs are still copied next to the executable.
