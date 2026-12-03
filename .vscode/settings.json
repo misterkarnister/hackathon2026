@@ -1,0 +1,14 @@
+{
+  "cmake.useCMakePresets": true,
+  "cmake.configureOnOpen": false,
+  "cmake.buildBeforeRun": true,
+  "cmake.useVsDeveloperEnvironment": "auto",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "files.associations": {
+    "*.c++": "cpp",
+    "*.h": "cpp",
+    "*.hpp": "cpp"
+  },
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true
+}

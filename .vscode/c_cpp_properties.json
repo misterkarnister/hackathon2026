@@ -1,0 +1,29 @@
+{
+  "version": 4,
+  "configurations": [
+    {
+      "name": "Linux",
+      "includePath": [
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/lib/SDL3/include"
+      ],
+      "compileCommands": "${workspaceFolder}/build/linux-debug/compile_commands.json",
+      "configurationProvider": "ms-vscode.cmake-tools",
+      "cStandard": "c17",
+      "cppStandard": "c++20",
+      "intelliSenseMode": "linux-gcc-x64"
+    },
+    {
+      "name": "Windows",
+      "includePath": [
+        "${workspaceFolder}/include",
+        "${workspaceFolder}/lib/SDL3/include"
+      ],
+      "compileCommands": "${workspaceFolder}/build/windows-debug/compile_commands.json",
+      "configurationProvider": "ms-vscode.cmake-tools",
+      "cStandard": "c17",
+      "cppStandard": "c++20",
+      "intelliSenseMode": "windows-msvc-x64"
+    }
+  ]
+}

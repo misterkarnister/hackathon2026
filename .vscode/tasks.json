@@ -1,0 +1,121 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CMake: configure selected preset",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "${input:configurePreset}"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "CMake: build selected preset",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "${input:buildPreset}"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "CMake: build and test selected workflow",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--workflow",
+        "--preset",
+        "${input:workflowPreset}"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "CMake: build linux-debug",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "linux-debug"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "CMake: build windows-debug",
+      "type": "shell",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "--preset",
+        "windows-debug"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
+    },
+    {
+      "label": "Run: Windows under Wine",
+      "type": "shell",
+      "command": "wine",
+      "args": [
+        "${workspaceFolder}/build/windows-debug/hackathon2026.exe"
+      ],
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "configurePreset",
+      "type": "pickString",
+      "description": "CMake configure preset",
+      "options": [
+        "linux-debug",
+        "linux-release",
+        "windows-debug",
+        "windows-release",
+        "windows-mingw-debug",
+        "windows-mingw-release"
+      ]
+    },
+    {
+      "id": "buildPreset",
+      "type": "pickString",
+      "description": "CMake build preset",
+      "options": [
+        "linux-debug",
+        "linux-release",
+        "windows-debug",
+        "windows-release",
+        "windows-mingw-debug",
+        "windows-mingw-release"
+      ]
+    },
+    {
+      "id": "workflowPreset",
+      "type": "pickString",
+      "description": "CMake workflow preset",
+      "options": [
+        "linux-debug",
+        "linux-release",
+        "windows-debug",
+        "windows-release",
+        "windows-mingw-debug",
+        "windows-mingw-release"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# Build output (generated locally by CMake)
+/build/
+
+# CMake user overrides
+/CMakeUserPresets.json
+/compile_commands.json
+
+# IDE caches
+/.cache/
+/.clangd/
+/.vs/
+/.vscode/ipch/
+*.user
+*.suo
+
+# OS metadata
+.DS_Store
+Thumbs.db
