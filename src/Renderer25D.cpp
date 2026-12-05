@@ -793,25 +793,62 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
     const Vec2 feetScreen = worldToScreen(player.position());
 
     const SDL_FRect shadowRect{
-        feetScreen.x - 15.0f,
-        feetScreen.y - 5.0f,
-        30.0f,
-        11.0f,
+        feetScreen.x - 24.0f,
+        feetScreen.y - 8.5f,
+        48.0f,
+        17.0f,
     };
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer_, 5, 7, 12, 150);
     SDL_RenderFillRect(renderer_, &shadowRect);
 
-    const SDL_FRect spriteRect{
-        feetScreen.x - Player::kVisualWidth * 0.5f,
-        feetScreen.y - Player::kVisualHeight + 4.0f,
-        Player::kVisualWidth,
-        Player::kVisualHeight,
+    // Hero frames are 64x64 with the body occupying roughly 34x52 px and the feet at
+    // y ~= 60. Draw them at 96x96 so the walk cycle keeps its aspect ratio, then
+    // align the transparent margin below the feet to the ground position.
+    constexpr float kSpriteSize = 96.0f;
+    constexpr float kFeetMargin = (64.0f - 60.0f) / 64.0f * kSpriteSize;
+    const SDL_FRect walkSpriteRect{
+        feetScreen.x - kSpriteSize * 0.5f,
+        feetScreen.y + kFeetMargin - kSpriteSize,
+        kSpriteSize,
+        kSpriteSize,
     };
 
-    if (const Texture* tex = assets.getTexture("player_idle");
-        tex != nullptr && tex->valid()) {
-        tex->render(renderer_, spriteRect);
+    const char* directionKey = "front";
+    switch (player.facing()) {
+    case Player::Facing::Up:
+        directionKey = "back";
+        break;
+    case Player::Facing::Left:
+        directionKey = "left";
+        break;
+    case Player::Facing::Right:
+        directionKey = "right";
+        break;
+    case Player::Facing::Down:
+    default:
+        directionKey = "front";
+        break;
+    }
+
+    const int frame = player.isWalking()
+                          ? std::clamp(player.walkFrame(), 0, Player::kWalkFrameCount - 1) + 1
+                          : 1;
+    char spriteKey[40]{};
+    std::snprintf(spriteKey, sizeof(spriteKey), "player_walk_%s_%d", directionKey, frame);
+
+    const Texture* tex = assets.getTexture(spriteKey);
+    if (tex == nullptr || !tex->valid()) {
+        tex = assets.getTexture("player_idle");
+    }
+    if (tex != nullptr && tex->valid()) {
+        const float hurt = player.hurtFlashRatio();
+        if (hurt > 0.001f) {
+            const Uint8 tint = static_cast<Uint8>(255.0f - 120.0f * hurt);
+            SDL_SetTextureColorMod(tex->get(), 255, tint, tint);
+        }
+        tex->render(renderer_, walkSpriteRect);
+        SDL_SetTextureColorMod(tex->get(), 255, 255, 255);
         return;
     }
 
