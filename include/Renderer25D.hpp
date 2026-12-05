@@ -83,6 +83,7 @@ public:
     void snapCamera(Vec2 worldPos);
     void updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float deltaSeconds);
     void triggerCameraShake(float magnitude, float duration);
+    void clearFogOfWar();
 
     [[nodiscard]] Vec2 worldToScreen(Vec2 worldPos) const;
     [[nodiscard]] Vec2 screenToWorld(Vec2 screenPos) const;
@@ -138,17 +139,24 @@ private:
 
     void renderFloorPass(const Room& room,
                          const AssetManager& assets,
+                         const Player& player,
+                         const SceneOverlayState& overlay,
                          int minTx,
                          int maxTx,
                          int minTy,
                          int maxTy);
     void renderFloorDecals(const Room& room,
                            const AssetManager& assets,
+                           const Player& player,
+                           const SceneOverlayState& overlay,
                            int minTx,
                            int maxTx,
                            int minTy,
                            int maxTy);
-    void renderCorpsesItemsAndNotesPass(const Room& room, const AssetManager& assets);
+    void renderCorpsesItemsAndNotesPass(const Room& room,
+                                        const AssetManager& assets,
+                                        const Player& player,
+                                        const SceneOverlayState& overlay);
     void renderWallBlock(const Room& room,
                          const AssetManager& assets,
                          const Notebook& notebook,
@@ -198,6 +206,14 @@ private:
                                                  Vec2 dir,
                                                  float maxRange);
     void renderReticle(Vec2 mouseScreenPos);
+    void updateFogOfWar(const Room& room,
+                        const Player& player,
+                        const SceneOverlayState& overlay);
+    [[nodiscard]] bool isWorldPositionVisible(const Room& room,
+                                              const Player& player,
+                                              const SceneOverlayState& overlay,
+                                              Vec2 worldPos) const;
+    [[nodiscard]] bool isFogTileDiscovered(int tx, int ty) const;
 
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* lightmapTexture_ = nullptr;
@@ -213,6 +229,8 @@ private:
     int viewportWidth_ = 1280;
     int viewportHeight_ = 720;
 
+    std::vector<std::uint8_t> discoveredFogTiles_;
+    int fogWidth_ = 0;
     std::vector<RenderItem> renderQueue_;
 };
 

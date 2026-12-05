@@ -147,6 +147,10 @@ void Renderer25D::snapCamera(Vec2 worldPos) {
     cameraWorld_ = worldPos;
 }
 
+void Renderer25D::clearFogOfWar() {
+    std::fill(discoveredFogTiles_.begin(), discoveredFogTiles_.end(), 0);
+}
+
 void Renderer25D::updateCamera(Vec2 playerWorldPos,
                                Vec2 mouseScreenPos,
                                float deltaSeconds) {
@@ -223,6 +227,9 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
         // Wypalone Zyly keeps a 224 px (3.5-tile) personal visibility circle.
         return dist <= 224.0f && room.hasLineOfSight(origin, targetWorldPos);
     }
+    if (dist <= 86.0f && room.hasLineOfSight(origin, targetWorldPos)) {
+        return true;
+    }
     if (dist > player.senses().visionRange) {
         return false;
     }
@@ -240,6 +247,73 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
     }
 
     return room.hasLineOfSight(origin, targetWorldPos);
+}
+
+bool Renderer25D::isFogTileDiscovered(int tx, int ty) const {
+    if (tx < 0 || ty < 0) {
+        return false;
+    }
+    const std::size_t index =
+        static_cast<std::size_t>(ty) * static_cast<std::size_t>(fogWidth_);
+    if (fogWidth_ <= 0 || index >= discoveredFogTiles_.size()) {
+        return false;
+    }
+    const std::size_t tileIndex =
+        index + static_cast<std::size_t>(tx);
+    return tileIndex < discoveredFogTiles_.size() &&
+           discoveredFogTiles_[tileIndex] != 0;
+}
+
+void Renderer25D::updateFogOfWar(const Room& room,
+                                 const Player& player,
+                                 const SceneOverlayState& overlay) {
+    (void)overlay;
+    const std::size_t tileCount =
+        static_cast<std::size_t>(room.width()) *
+        static_cast<std::size_t>(room.height());
+    if (discoveredFogTiles_.size() != tileCount ||
+        fogWidth_ != room.width()) {
+        discoveredFogTiles_.assign(tileCount, 0);
+        fogWidth_ = room.width();
+    }
+
+    for (int ty = 0; ty < room.height(); ++ty) {
+        for (int tx = 0; tx < room.width(); ++tx) {
+            const Vec2 center = room.tileCenterWorld(tx, ty);
+            if (isPointInFlashlightCone(room, player, center)) {
+                discoveredFogTiles_[static_cast<std::size_t>(ty) *
+                                        static_cast<std::size_t>(room.width()) +
+                                    static_cast<std::size_t>(tx)] = 1;
+            }
+        }
+    }
+}
+
+bool Renderer25D::isWorldPositionVisible(const Room& room,
+                                         const Player& player,
+                                         const SceneOverlayState& overlay,
+                                         Vec2 worldPos) const {
+    if (isPointInFlashlightCone(room, player, worldPos)) {
+        return true;
+    }
+
+    if (overlay.echolocationPulses != nullptr) {
+        for (const auto& pulse : *overlay.echolocationPulses) {
+            const float dist = (worldPos - pulse.originWorld).length();
+            const float progress =
+                1.0f - std::clamp(pulse.timer /
+                                      std::max(0.001f, pulse.duration),
+                                  0.0f,
+                                  1.0f);
+            const float radius = pulse.maxRadius * progress;
+            if (std::abs(dist - radius) <= Room::kTileSize * 0.55f &&
+                dist <= pulse.maxRadius &&
+                room.hasLineOfSight(pulse.originWorld, worldPos)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Renderer25D::ensureLightmapSize(int width, int height) {
@@ -449,6 +523,8 @@ void Renderer25D::drawScaledText(float x,
 
 void Renderer25D::renderFloorPass(const Room& room,
                                   const AssetManager& assets,
+                                  const Player& player,
+                                  const SceneOverlayState& overlay,
                                   int minTx,
                                   int maxTx,
                                   int minTy,
@@ -546,11 +622,13 @@ void Renderer25D::renderFloorPass(const Room& room,
         }
     }
 
-    renderFloorDecals(room, assets, minTx, maxTx, minTy, maxTy);
+    renderFloorDecals(room, assets, player, overlay, minTx, maxTx, minTy, maxTy);
 }
 
 void Renderer25D::renderFloorDecals(const Room& room,
                                     const AssetManager& assets,
+                                    const Player& player,
+                                    const SceneOverlayState& overlay,
                                     int minTx,
                                     int maxTx,
                                     int minTy,
@@ -616,6 +694,10 @@ void Renderer25D::renderFloorDecals(const Room& room,
 
     for (const auto& decal : room.decals()) {
         if (decal.kind == DecalKind::WallBlood) {
+            continue;
+        }
+        if (decal.kind == DecalKind::BrokenGlass &&
+            !isWorldPositionVisible(room, player, overlay, decal.position)) {
             continue;
         }
         if (decal.tileX < minTx - 1 || decal.tileX > maxTx + 1 ||
@@ -978,9 +1060,14 @@ void Renderer25D::renderFloorDecals(const Room& room,
 }
 
 void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
-                                                 const AssetManager& assets) {
+                                                 const AssetManager& assets,
+                                                 const Player& player,
+                                                 const SceneOverlayState& overlay) {
     for (const auto& enemyPtr : room.enemies()) {
         if (enemyPtr == nullptr || enemyPtr->isAlive() || enemyPtr->isDying()) {
+            continue;
+        }
+        if (!isWorldPositionVisible(room, player, overlay, enemyPtr->position())) {
             continue;
         }
 
@@ -1008,6 +1095,9 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
     }
 
     for (const auto& note : room.groundNotes()) {
+        if (!isWorldPositionVisible(room, player, overlay, note.position)) {
+            continue;
+        }
         const Vec2 screenPos = worldToScreen(note.position);
         const SDL_FRect pageGlow{
             screenPos.x - 14.0f,
@@ -1047,6 +1137,9 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
     }
 
     for (const auto& groundItem : room.groundItems()) {
+        if (!isWorldPositionVisible(room, player, overlay, groundItem.position)) {
+            continue;
+        }
         const Vec2 screenPos = worldToScreen(groundItem.position);
 
         const SDL_FRect glowPad{
@@ -2304,8 +2397,59 @@ void Renderer25D::renderLightingPass(const Room& room,
 
     // Subtle deep shadow ambient (~12-16 / 255) instead of pure RGB(0,0,0)
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+    SDL_SetRenderDrawColor(renderer_, 5, 7, 10, 255);
     SDL_RenderClear(renderer_);
+
+    const Vec2 fogTopLeft = screenToWorld(Vec2{0.0f, 0.0f});
+    const Vec2 fogBottomRight =
+        screenToWorld(Vec2{static_cast<float>(outputWidth),
+                           static_cast<float>(outputHeight)});
+    const int fogMinTx =
+        std::max(0, static_cast<int>(std::floor(fogTopLeft.x / Room::kTileSize)));
+    const int fogMaxTx =
+        std::min(room.width() - 1,
+                 static_cast<int>(std::ceil(fogBottomRight.x / Room::kTileSize)));
+    const int fogMinTy =
+        std::max(0, static_cast<int>(std::floor(fogTopLeft.y / Room::kTileSize)));
+    const int fogMaxTy =
+        std::min(room.height() - 1,
+                 static_cast<int>(std::ceil(fogBottomRight.y / Room::kTileSize)));
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    for (int ty = fogMinTy; ty <= fogMaxTy; ++ty) {
+        for (int tx = fogMinTx; tx <= fogMaxTx; ++tx) {
+            const Vec2 topLeft = worldToScreen(
+                Vec2{static_cast<float>(tx) * Room::kTileSize,
+                     static_cast<float>(ty) * Room::kTileSize});
+            const SDL_FRect tileRect{
+                topLeft.x,
+                topLeft.y,
+                Room::kTileSize,
+                Room::kTileSize,
+            };
+
+            if (isFogTileDiscovered(tx, ty)) {
+                SDL_SetRenderDrawColor(renderer_, 24, 28, 34, 255);
+                SDL_RenderFillRect(renderer_, &tileRect);
+                SDL_SetRenderDrawColor(renderer_, 12, 16, 22, 255);
+                SDL_RenderRect(renderer_, &tileRect);
+            } else {
+                const std::uint32_t hash =
+                    static_cast<std::uint32_t>(tx * 73856093) ^
+                    static_cast<std::uint32_t>(ty * 19349663);
+                if ((hash & 31u) == 0u) {
+                    const SDL_FRect grain{
+                        tileRect.x + static_cast<float>(hash % 60u),
+                        tileRect.y + static_cast<float>((hash >> 8) % 60u),
+                        1.0f,
+                        1.0f,
+                    };
+                    SDL_SetRenderDrawColor(renderer_, 8, 10, 13, 255);
+                    SDL_RenderFillRect(renderer_, &grain);
+                }
+            }
+        }
+    }
 
     // Soft circular gradient around the player + warm inner core so player
     // texture and nearby walls stay readable. Wypalone Zyly keeps the standard
@@ -2570,9 +2714,11 @@ void Renderer25D::renderScene(const Room& room,
         room.height() - 1,
         static_cast<int>(std::ceil(bottomRightWorld.y / Room::kTileSize)));
 
+    updateFogOfWar(room, player, overlay);
+
     // Pass 1: Floor, open thresholds, AO shadows, corpses, notes, and ground items
-    renderFloorPass(room, assets, minTx, maxTx, minTy, maxTy);
-    renderCorpsesItemsAndNotesPass(room, assets);
+    renderFloorPass(room, assets, player, overlay, minTx, maxTx, minTy, maxTy);
+    renderCorpsesItemsAndNotesPass(room, assets, player, overlay);
 
     // Pass 2: Painter's Algorithm (Y-sorted visible 2.5D walls, closed doors, props, enemies, player)
     renderQueue_.clear();
@@ -2608,6 +2754,9 @@ void Renderer25D::renderScene(const Room& room,
     }
 
     for (const auto& prop : room.interactiveObjects()) {
+        if (!isWorldPositionVisible(room, player, overlay, prop.position)) {
+            continue;
+        }
         renderQueue_.push_back(RenderItem{
             prop.position.y + 12.0f,
             RenderKind::InteractiveProp,
@@ -2621,6 +2770,9 @@ void Renderer25D::renderScene(const Room& room,
 
     for (const auto& enemyPtr : room.enemies()) {
         if (enemyPtr != nullptr && (enemyPtr->isAlive() || enemyPtr->isDying())) {
+            if (!isWorldPositionVisible(room, player, overlay, enemyPtr->position())) {
+                continue;
+            }
             renderQueue_.push_back(RenderItem{
                 enemyPtr->position().y,
                 RenderKind::Enemy,
