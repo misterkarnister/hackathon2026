@@ -1488,14 +1488,30 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
                                    12.0f / 255.0f,
                                    150.0f / 255.0f});
 
-    // Hero frames are 64x64 with the body occupying roughly 34x52 px and the feet at
-    // y ~= 60. Draw them at 96x96 so the walk cycle keeps its aspect ratio, then
-    // align the transparent margin below the feet to the ground position.
+    // Hero walk frames are 64x64 with the tallest body measuring about 56 px. The
+    // idle sheets are normalized so the figure fills the 96 px frame, so scale the
+    // walk art up by the same amount to keep both the same on-screen size.
     constexpr float kSpriteSize = 96.0f;
-    constexpr float kFeetMargin = (64.0f - 60.0f) / 64.0f * kSpriteSize;
+    constexpr float kWalkSourceSize = 64.0f;
+    constexpr float kWalkSourceBodyHeight = 56.0f;
+    constexpr float kWalkSpriteSize = kWalkSourceSize * (kSpriteSize / kWalkSourceBodyHeight);
+    constexpr float kWalkFeetSourceEdge = 60.0f;
+    constexpr float kVisibleFeetOffset = 3.0f;
     const SDL_FRect walkSpriteRect{
+        feetScreen.x - kWalkSpriteSize * 0.5f,
+        feetScreen.y - kVisibleFeetOffset -
+            kWalkFeetSourceEdge * (kWalkSpriteSize / kWalkSourceSize),
+        kWalkSpriteSize,
+        kWalkSpriteSize,
+    };
+
+    // Idle sheets are authored at 96x96 with the figure filling the frame and the
+    // feet on the last row. Draw them 1:1 and align that row with the walk art's
+    // visible feet line so transitions stay planted.
+    constexpr float kIdleFeetSourceRow = 95.0f;
+    const SDL_FRect idleSpriteRect{
         feetScreen.x - kSpriteSize * 0.5f,
-        feetScreen.y + kFeetMargin - kSpriteSize,
+        feetScreen.y - kVisibleFeetOffset - kIdleFeetSourceRow,
         kSpriteSize,
         kSpriteSize,
     };
@@ -1545,7 +1561,11 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         std::snprintf(spriteKey, sizeof(spriteKey), "%s_%s", idlePrefix, directionKey);
     }
 
+    bool usingIdlePose = false;
     const Texture* tex = assets.getTexture(spriteKey);
+    if (!walking && tex != nullptr && tex->valid()) {
+        usingIdlePose = true;
+    }
     if ((tex == nullptr || !tex->valid()) && !walking) {
         char armedWalkKey[48]{};
         std::snprintf(
@@ -1562,6 +1582,9 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         std::snprintf(
             unarmedIdleKey, sizeof(unarmedIdleKey), "player_idle_%s", directionKey);
         tex = assets.getTexture(unarmedIdleKey);
+        if (tex != nullptr && tex->valid()) {
+            usingIdlePose = true;
+        }
     }
     if (tex == nullptr || !tex->valid()) {
         tex = assets.getTexture("player_idle");
@@ -1572,7 +1595,7 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
             const Uint8 tint = static_cast<Uint8>(255.0f - 120.0f * hurt);
             SDL_SetTextureColorMod(tex->get(), 255, tint, tint);
         }
-        tex->render(renderer_, walkSpriteRect);
+        tex->render(renderer_, usingIdlePose ? idleSpriteRect : walkSpriteRect);
         SDL_SetTextureColorMod(tex->get(), 255, 255, 255);
         return;
     }
