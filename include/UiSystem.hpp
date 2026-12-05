@@ -99,8 +99,13 @@ private:
                               int viewH,
                               Player& player,
                               Room& worldMap,
-                              const Notebook& notebook);
-    void handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& player);
+                              const Notebook& notebook,
+                              AudioManager& audio);
+    void handleChestClick(Vec2 mousePos,
+                          int viewW,
+                          int viewH,
+                          Player& player,
+                          AudioManager& audio);
     void handleHexAltarClick(Vec2 mousePos,
                              int viewW,
                              int viewH,

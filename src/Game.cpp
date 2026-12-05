@@ -78,18 +78,26 @@ bool Game::init(const char* title, int width, int height) {
     assets_.loadAll();
 
     audio_.init();
-    audio_.loadSound("ambient", assets_.resolvePathUtf8("audio/ambient.wav"));
     audio_.loadSound("step", assets_.resolvePathUtf8("audio/step.wav"));
-    audio_.loadSound("melee", assets_.resolvePathUtf8("audio/melee.wav"));
-    audio_.loadSound("pistol", assets_.resolvePathUtf8("audio/pistol.wav"));
-    audio_.loadSound("door", assets_.resolvePathUtf8("audio/door.wav"));
-    audio_.loadSound("hex", assets_.resolvePathUtf8("audio/hex.wav"));
+    audio_.loadSound("hex_accepted", assets_.resolvePathUtf8("audio/hex_accepted.wav"));
     audio_.loadSound("alarm", assets_.resolvePathUtf8("audio/alarm.wav"));
     audio_.loadSound("keypad", assets_.resolvePathUtf8("audio/keypad.wav"));
-    audio_.loadSound("hurt", assets_.resolvePathUtf8("audio/hurt.wav"));
+    audio_.loadSound("door_open", assets_.resolvePathUtf8("audio/door_open.wav"));
+    audio_.loadSound("knife_attack", assets_.resolvePathUtf8("audio/knife_attack.wav"));
+    audio_.loadSound("gunshot", assets_.resolvePathUtf8("audio/gunshot.wav"));
+    audio_.loadSound("player_damage_taken",
+                     assets_.resolvePathUtf8("audio/player_damage_taken.wav"));
+    audio_.loadSound("player_dead", assets_.resolvePathUtf8("audio/player_dead.wav"));
+    audio_.loadSound("monster_dead", assets_.resolvePathUtf8("audio/monster_dead.wav"));
+    audio_.loadSound("boss_dead", assets_.resolvePathUtf8("audio/boss_dead.mp3"));
+    audio_.loadSound("item_pickup", assets_.resolvePathUtf8("audio/item_pickup.mp3"));
+    audio_.loadSound("read_note", assets_.resolvePathUtf8("audio/read_note.mp3"));
+    audio_.loadSound("glass_shatter", assets_.resolvePathUtf8("audio/glass_shatter.ogg"));
+    audio_.loadSound("sixth_sense", assets_.resolvePathUtf8("audio/sixth_sense.wav"));
     audio_.loadMusic("music_bg", assets_.resolvePathUtf8("audio/bg.mp3"));
     audio_.loadMusic("music_monster", assets_.resolvePathUtf8("audio/monster.mp3"));
     audio_.loadMusic("music_boss", assets_.resolvePathUtf8("audio/boss.mp3"));
+    audio_.loadMusic("music_hex", assets_.resolvePathUtf8("audio/hex_loop.wav"));
     audio_.playMusic("music_bg", 0.35f);
 
     if (!renderer25d_.init(renderer_)) {
@@ -140,10 +148,12 @@ void Game::restartRun() {
     echolocationPulses_.clear();
     echolocationTimer_ = 0.0f;
     echolocationActiveLast_ = false;
+    sixthSenseSoundCooldown_ = 0.0f;
     activeWorldPrompt_.reset();
     transientPromptTimer_ = 0.0f;
     stepSoundTimer_ = 0.0f;
     monsterMusicTimer_ = 0.0f;
+    playerAliveLastFrame_ = true;
     lastSelectedSlot_ = 0;
 
     eventQueue_.clear();
@@ -152,6 +162,7 @@ void Game::restartRun() {
     departmentKeyEventFired_ = false;
 
     loadWorldMap();
+    audio_.stopOverlayMusic();
     audio_.playMusic("music_bg", 0.35f);
 }
 
@@ -315,7 +326,7 @@ void Game::handleInteractKey() {
         if (door->lockType == DoorLockType::Key) {
             if (player_.inventory().hasKey(door->requiredKeyId)) {
                 door->open = true;
-                audio_.playSfx("door", 0.85f);
+                audio_.playSfx("door_open", 0.85f);
                 transientPromptText_ = "[Drzwi otwarte]";
                 transientPromptPos_ = doorWorld;
                 transientPromptTimer_ = 1.4f;
@@ -340,7 +351,7 @@ void Game::handleInteractKey() {
         prop != nullptr) {
         switch (prop->kind) {
             case InteractiveKind::Chest:
-                audio_.playSfx("door", 0.75f);
+                audio_.playSfx("door_open", 0.75f);
                 ui_.openChestStorage();
                 return;
             case InteractiveKind::HexAltar:
@@ -380,6 +391,7 @@ void Game::handleInteractKey() {
         noteIdx.has_value()) {
         const std::string noteId = worldMap_.takeGroundNote(*noteIdx);
         notebook_.collectNote(noteId);
+        audio_.playSfx("read_note", 0.85f);
         ui_.openPauseMenuOnTab(MenuTab::Notebook);
         return;
     }
@@ -394,6 +406,7 @@ void Game::handleInteractKey() {
         const std::string pickedKeyId = candidate.keyId;
         if (player_.inventory().transferIn(candidate)) {
             (void)worldMap_.takeGroundItem(*nearestIdx);
+            audio_.playSfx("item_pickup", 0.85f);
             if (!pickedKeyId.empty()) {
                 queueGameplayEvent(GameplayEvent::key(itemPos, pickedKeyId));
             }
@@ -428,7 +441,7 @@ void Game::performPrimaryAttack() {
 
 void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
-    audio_.playSfx("melee", 0.85f);
+    audio_.playSfx("knife_attack", 0.85f);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
     const Vec2 aimDir = player_.aimDirection();
@@ -477,6 +490,7 @@ void Game::performMeleeAttack(const ItemInstance& weapon) {
         hitAnyEnemy = true;
         if (!enemyPtr->isAlive()) {
             ++killsCount;
+            audio_.playSfx(enemyPtr->isBoss() ? "boss_dead" : "monster_dead", 0.90f);
         }
     }
 
@@ -499,7 +513,7 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
-    audio_.playSfx("pistol", 0.95f);
+    audio_.playSfx("gunshot", 0.95f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
     const Vec2 aimDir = player_.aimDirection();
@@ -536,8 +550,11 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
         const float effectiveDmg =
             weapon.damage * player_.hexBonuses().pistolDamageMultiplier;
         hitEnemy->takeDamage(effectiveDmg, aimDir * 310.0f, worldMap_);
-        if (!hitEnemy->isAlive() && player_.hexBonuses().healOnKill > 0.0f) {
-            player_.heal(player_.hexBonuses().healOnKill);
+        if (!hitEnemy->isAlive()) {
+            audio_.playSfx(hitEnemy->isBoss() ? "boss_dead" : "monster_dead", 0.90f);
+            if (player_.hexBonuses().healOnKill > 0.0f) {
+                player_.heal(player_.hexBonuses().healOnKill);
+            }
         }
     }
 
@@ -766,6 +783,7 @@ void Game::handlePosterRead(const GameplayEvent& event) {
 void Game::onGlassStep(Vec2 position) {
     (void)position;
     audio_.playSfx("hurt", 0.55f);
+    audio_.playSfx("glass_shatter", 0.80f);
 }
 
 void Game::onDepartmentKeyPickedUp(const std::string& keyId) {
@@ -779,6 +797,10 @@ void Game::onPosterRead(const std::string& posterId) {
 }
 
 void Game::updateSixthSense(float dt) {
+    if (sixthSenseSoundCooldown_ > 0.0f) {
+        sixthSenseSoundCooldown_ = std::max(0.0f, sixthSenseSoundCooldown_ - dt);
+    }
+
     if (!player_.isAlive()) {
         return;
     }
@@ -799,6 +821,7 @@ void Game::updateSixthSense(float dt) {
     const float maxRangeSq = maxRange * maxRange;
 
     // Emit pulsing circles from enemies located OUTSIDE the flashlight cone
+    bool enemyPulseCreated = false;
     for (const auto& enemyPtr : worldMap_.enemies()) {
         if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
             continue;
@@ -819,7 +842,16 @@ void Game::updateSixthSense(float dt) {
                 1.30f,
                 1.30f,
             });
+            enemyPulseCreated = true;
         }
+    }
+
+    // Cue only for real enemy pings, and only once the previous cue finished so
+    // rapid pings do not stack on top of each other.
+    if (enemyPulseCreated && sixthSenseSoundCooldown_ <= 0.0f) {
+        audio_.playSfx("sixth_sense", 0.55f);
+        sixthSenseSoundCooldown_ =
+            std::max(audio_.soundDurationSeconds("sixth_sense"), 0.10f);
     }
 
     // Hallucination debuff: spawn false pulses at random dark floor locations
@@ -932,6 +964,10 @@ void Game::updateWorldPrompt() {
 }
 
 void Game::updateMusic(float dt) {
+    // Any lingering hex-altar overlay is done once normal gameplay resumes; this
+    // also resumes the previously playing track where it left off.
+    audio_.stopOverlayMusic();
+
     if (monsterMusicTimer_ > 0.0f) {
         monsterMusicTimer_ = std::max(0.0f, monsterMusicTimer_ - dt);
     }
@@ -987,6 +1023,12 @@ void Game::update(double deltaSeconds) {
     ui_.updateVisuals(dt);
     updateMousePosition();
 
+    if (ui_.mode() == UiMode::HexAltar) {
+        // Looping track while the player decides whether to take a pact; it
+        // pauses the current music and resumes it on exit.
+        audio_.playOverlayMusic("music_hex", 0.45f);
+    }
+
     if (ui_.isBlockingGameplay()) {
         return;
     }
@@ -1033,8 +1075,13 @@ void Game::update(double deltaSeconds) {
         }
     }
     if (player_.senses().health < healthBeforeEnemies - 0.01f) {
-        audio_.playSfx("hurt", 0.90f);
+        audio_.playSfx("player_damage_taken", 0.90f);
     }
+
+    if (playerAliveLastFrame_ && !player_.isAlive()) {
+        audio_.playSfx("player_dead", 1.0f);
+    }
+    playerAliveLastFrame_ = player_.isAlive();
 
     updateMusic(dt);
     updateSixthSense(dt);

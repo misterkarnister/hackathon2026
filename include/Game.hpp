@@ -105,8 +105,10 @@ private:
     float sixthSenseTimer_ = 0.75f;
     float echolocationTimer_ = 0.0f;
     bool echolocationActiveLast_ = false;
+    float sixthSenseSoundCooldown_ = 0.0f;
     float stepSoundTimer_ = 0.0f;
     float monsterMusicTimer_ = 0.0f;
+    bool playerAliveLastFrame_ = true;
     std::uint32_t rngState_ = 0x9E3779B9u;
 
     Vec2 mouseRenderPos_{640.0f, 360.0f};

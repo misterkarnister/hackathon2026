@@ -333,7 +333,7 @@ void UiSystem::submitKeypadInput(Room& worldMap, AudioManager& audio) {
     if (keypadInput_ == activeKeypad_->passCode) {
         activeKeypad_->solved = true;
         worldMap.unlockDoorsByTag(activeKeypad_->targetDoorTag);
-        audio.playSfx("door", 0.85f);
+        audio.playSfx("door_open", 0.85f);
         closeAll();
     } else {
         modalFeedback_ = "BLEDNY KOD! Sprawdz wskazowki w Notatniku [TAB].";
@@ -496,8 +496,10 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (count > 0) {
                     if (key == SDLK_W || key == SDLK_UP) {
                         selectedNoteIndex_ = (selectedNoteIndex_ + count - 1) % count;
+                        audio.playSfx("read_note", 0.55f);
                     } else if (key == SDLK_S || key == SDLK_DOWN) {
                         selectedNoteIndex_ = (selectedNoteIndex_ + 1) % count;
+                        audio.playSfx("read_note", 0.55f);
                     }
                 }
             } else if (activeTab_ == MenuTab::Inventory) {
@@ -534,10 +536,10 @@ void UiSystem::handleEvent(const SDL_Event& event,
         const Vec2 clickPos{rx, ry};
         switch (mode_) {
             case UiMode::PauseMenu:
-                handlePauseMenuClick(clickPos, viewW, viewH, player, worldMap, notebook);
+                handlePauseMenuClick(clickPos, viewW, viewH, player, worldMap, notebook, audio);
                 break;
             case UiMode::ChestStorage:
-                handleChestClick(clickPos, viewW, viewH, player);
+                handleChestClick(clickPos, viewW, viewH, player, audio);
                 break;
             case UiMode::HexAltar:
                 handleHexAltarClick(
@@ -563,7 +565,8 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
                                     int viewH,
                                     Player& player,
                                     Room& worldMap,
-                                    const Notebook& notebook) {
+                                    const Notebook& notebook,
+                                    AudioManager& audio) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
 
     const SDL_FRect closeBtn{panel.x + panel.w - 118.0f, panel.y + 12.0f, 104.0f, 34.0f};
@@ -676,13 +679,18 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
             };
             if (pointInRect(mousePos, rowRect)) {
                 selectedNoteIndex_ = i;
+                audio.playSfx("read_note", 0.55f);
                 return;
             }
         }
     }
 }
 
-void UiSystem::handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& player) {
+void UiSystem::handleChestClick(Vec2 mousePos,
+                                int viewW,
+                                int viewH,
+                                Player& player,
+                                AudioManager& audio) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
     const SDL_FRect closeBtn{panel.x + panel.w - 130.0f, panel.y + 14.0f, 114.0f, 34.0f};
     if (pointInRect(mousePos, closeBtn)) {
@@ -743,6 +751,7 @@ void UiSystem::handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& pla
             const std::string itemName = moving.name;
             if (player.inventory().transferIn(moving)) {
                 chestSlots_[j].reset();
+                audio.playSfx("item_pickup", 0.75f);
                 modalFeedback_ = "Wyjeto ze Skrzyni: " + itemName;
             } else {
                 chestSlots_[j]->quantity = moving.quantity;
@@ -795,6 +804,7 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
                 selectedInvSlot_, player.inventory().capacity() - 1);
 
             audio.playSfx("hex", 0.90f);
+            audio.playSfx("hex_accepted", 0.90f);
             activeAltar_->used = true;
             closeAll();
         } else {
