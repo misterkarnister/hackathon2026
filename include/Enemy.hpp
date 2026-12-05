@@ -31,9 +31,13 @@ public:
 
     virtual void update(float deltaSeconds, Player& player, const Room& room) = 0;
     virtual void alertToNoise(Vec2 noiseOrigin, float noiseRadius);
+    virtual void onAlarmTriggered(Vec2 lureWorldPos);
     virtual void takeDamage(float amount, Vec2 knockbackVelocity, const Room& room);
 
     [[nodiscard]] virtual const char* textureKey() const = 0;
+    [[nodiscard]] virtual bool isBoss() const { return false; }
+    [[nodiscard]] virtual float visualWidth() const { return kVisualWidth; }
+    [[nodiscard]] virtual float visualHeight() const { return kVisualHeight; }
 
     [[nodiscard]] bool isAlive() const { return state_ != EnemyState::Dead && health_ > 0.0f; }
     [[nodiscard]] EnemyState state() const { return state_; }
@@ -66,6 +70,9 @@ protected:
     float attackTimer_ = 0.0f;
     float hitFlashTimer_ = 0.0f;
     float alertMemoryTimer_ = 0.0f;
+    bool distractedByAlarm_ = false;
+    Vec2 distractionTarget_{0.0f, 0.0f};
+    float distractionTimer_ = 0.0f;
     EnemyState state_ = EnemyState::Idle;
 };
 
@@ -77,6 +84,25 @@ public:
     [[nodiscard]] const char* textureKey() const override { return "enemy_common"; }
 
 private:
+    float idlePhase_ = 0.0f;
+};
+
+class BossEnemy final : public Enemy {
+public:
+    static constexpr float kBossVisualWidth = 46.0f;
+    static constexpr float kBossVisualHeight = 64.0f;
+
+    explicit BossEnemy(Vec2 spawnWorldPos);
+
+    void update(float deltaSeconds, Player& player, const Room& room) override;
+    void onAlarmTriggered(Vec2 lureWorldPos) override;
+    [[nodiscard]] const char* textureKey() const override { return "enemy_boss"; }
+    [[nodiscard]] bool isBoss() const override { return true; }
+    [[nodiscard]] float visualWidth() const override { return kBossVisualWidth; }
+    [[nodiscard]] float visualHeight() const override { return kBossVisualHeight; }
+
+private:
+    bool enraged_ = false;
     float idlePhase_ = 0.0f;
 };
 

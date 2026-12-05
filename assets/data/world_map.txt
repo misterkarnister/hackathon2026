@@ -81,11 +81,9 @@ enemy 36 12 common
 enemy 27 16 common
 enemy 35 17 common
 
-# Morgue & Isolation (Behind Keypad 8105) - Enemies + Supplies + Single-Hex Altar #3
-item  26 21 ammo 12
-item  39 20 medkit
-note  33 24 note_05
-hex_altar 38 23 olowiane_nogi
-enemy 27 23 common
-enemy 34 21 common
-enemy 39 24 common
+# Crematorium (past the Morgue / Laboratory) - final hostile wing
+item 47 29 ammo 8
+item 55 33 medkit
+note 53 34 note_09
+enemy 48 30 common
+enemy 54 33 common

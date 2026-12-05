@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetManager.hpp"
+#include "AudioManager.hpp"
 #include "HexSystem.hpp"
 #include "Notebook.hpp"
 #include "Player.hpp"
@@ -57,6 +58,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     AssetManager assets_;
+    AudioManager audio_;
     Renderer25D renderer25d_;
     Timer timer_;
 
@@ -79,6 +81,7 @@ private:
     float transientPromptTimer_ = 0.0f;
 
     float sixthSenseTimer_ = 0.75f;
+    float stepSoundTimer_ = 0.0f;
     std::uint32_t rngState_ = 0x9E3779B9u;
 
     Vec2 mouseRenderPos_{640.0f, 360.0f};

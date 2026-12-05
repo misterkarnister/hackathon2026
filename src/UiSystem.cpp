@@ -1,6 +1,7 @@
 #include "UiSystem.hpp"
 
 #include "AssetManager.hpp"
+#include "AudioManager.hpp"
 #include "HexSystem.hpp"
 #include "Inventory.hpp"
 #include "Notebook.hpp"
@@ -125,7 +126,11 @@ void UiSystem::resetForNewRun(bool showIntro) {
     modalFeedback_.clear();
     activeAltar_ = nullptr;
     activeKeypad_ = nullptr;
+    activeAlarm_ = nullptr;
     keypadInput_.clear();
+    restartRequested_ = false;
+    quitRequested_ = false;
+    alarmWavePending_ = false;
     for (auto& slotOpt : chestSlots_) {
         slotOpt.reset();
     }
@@ -177,6 +182,7 @@ void UiSystem::openKeypadPuzzle(InteractiveObject* keypadProp) {
     }
     activeKeypad_ = keypadProp;
     activeAltar_ = nullptr;
+    activeAlarm_ = nullptr;
     keypadInput_.clear();
     mode_ = UiMode::KeypadPuzzle;
     modalFeedback_ = keypadProp->solved
@@ -184,10 +190,53 @@ void UiSystem::openKeypadPuzzle(InteractiveObject* keypadProp) {
                          : "Wprowadz kod z zebranych notatek (cyfry lub mysz).";
 }
 
+void UiSystem::openAlarmChoice(InteractiveObject* alarmProp) {
+    if (alarmProp == nullptr || alarmProp->used) {
+        return;
+    }
+    activeAlarm_ = alarmProp;
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
+    mode_ = UiMode::AlarmChoice;
+    modalFeedback_.clear();
+}
+
+void UiSystem::openEndingScreen() {
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
+    activeAlarm_ = nullptr;
+    restartRequested_ = false;
+    quitRequested_ = false;
+    mode_ = UiMode::EndingScreen;
+    modalFeedback_.clear();
+}
+
+bool UiSystem::consumeRestartRequest() {
+    const bool req = restartRequested_;
+    restartRequested_ = false;
+    return req;
+}
+
+bool UiSystem::consumeQuitRequest() {
+    const bool req = quitRequested_;
+    quitRequested_ = false;
+    return req;
+}
+
+bool UiSystem::consumeAlarmActivatedWave(Vec2& outOrigin) {
+    if (!alarmWavePending_) {
+        return false;
+    }
+    outOrigin = alarmWaveOrigin_;
+    alarmWavePending_ = false;
+    return true;
+}
+
 void UiSystem::closeAll() {
     mode_ = UiMode::None;
     activeAltar_ = nullptr;
     activeKeypad_ = nullptr;
+    activeAlarm_ = nullptr;
     modalFeedback_.clear();
 }
 
@@ -224,7 +273,7 @@ bool UiSystem::transferItemToChest(ItemInstance& inOutItem) {
     return false;
 }
 
-void UiSystem::submitKeypadInput(Room& worldMap) {
+void UiSystem::submitKeypadInput(Room& worldMap, AudioManager& audio) {
     if (activeKeypad_ == nullptr) {
         return;
     }
@@ -233,9 +282,11 @@ void UiSystem::submitKeypadInput(Room& worldMap) {
         return;
     }
 
+    audio.playSfx("keypad", 0.75f);
     if (keypadInput_ == activeKeypad_->passCode) {
         activeKeypad_->solved = true;
         worldMap.unlockDoorsByTag(activeKeypad_->targetDoorTag);
+        audio.playSfx("door", 0.85f);
         closeAll();
     } else {
         modalFeedback_ = "BLEDNY KOD! Sprawdz wskazowki w Notatniku [TAB].";
@@ -243,12 +294,27 @@ void UiSystem::submitKeypadInput(Room& worldMap) {
     }
 }
 
+void UiSystem::triggerAlarmSelection(Room& worldMap, AudioManager& audio) {
+    if (activeAlarm_ == nullptr || activeAlarm_->used) {
+        closeAll();
+        return;
+    }
+
+    activeAlarm_->used = true;
+    worldMap.triggerAlarm(activeAlarm_->lureTargetWorld);
+    audio.playSfx("alarm", 1.0f);
+    alarmWavePending_ = true;
+    alarmWaveOrigin_ = activeAlarm_->position;
+    closeAll();
+}
+
 void UiSystem::handleEvent(const SDL_Event& event,
                            SDL_Renderer* renderer,
                            Player& player,
                            Room& worldMap,
                            HexSystem& hexSystem,
-                           const Notebook& notebook) {
+                           const Notebook& notebook,
+                           AudioManager& audio) {
     if (mode_ == UiMode::None) {
         return;
     }
@@ -267,6 +333,40 @@ void UiSystem::handleEvent(const SDL_Event& event,
         return;
     }
 
+    if (mode_ == UiMode::EndingScreen) {
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+            if (event.key.key == SDLK_R) {
+                restartRequested_ = true;
+            } else if (event.key.key == SDLK_ESCAPE) {
+                quitRequested_ = true;
+            }
+        } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                   event.button.button == SDL_BUTTON_LEFT && renderer != nullptr) {
+            float rx = event.button.x;
+            float ry = event.button.y;
+            SDL_RenderCoordinatesFromWindow(renderer, event.button.x, event.button.y, &rx, &ry);
+            int viewW = 1280;
+            int viewH = 720;
+            SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
+            handleEndingScreenClick(Vec2{rx, ry}, viewW, viewH);
+        }
+        return;
+    }
+
+    if (mode_ == UiMode::AlarmChoice && event.type == SDL_EVENT_KEY_DOWN &&
+        !event.key.repeat) {
+        const SDL_Keycode key = event.key.key;
+        if (key == SDLK_1 || key == SDLK_KP_1) {
+            triggerAlarmSelection(worldMap, audio);
+            return;
+        }
+        if (key == SDLK_2 || key == SDLK_KP_2 || key == SDLK_ESCAPE ||
+            key == SDLK_TAB || key == SDLK_E) {
+            closeAll();
+            return;
+        }
+    }
+
     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
         const SDL_Keycode key = event.key.key;
 
@@ -280,6 +380,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
                     keypadInput_.size() < activeKeypad_->passCode.size()) {
                     keypadInput_.push_back(static_cast<char>('0' + (key - SDLK_0)));
+                    audio.playSfx("keypad", 0.55f);
                 }
                 return;
             }
@@ -287,6 +388,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
                     keypadInput_.size() < activeKeypad_->passCode.size()) {
                     keypadInput_.push_back(static_cast<char>('1' + (key - SDLK_KP_1)));
+                    audio.playSfx("keypad", 0.55f);
                 }
                 return;
             }
@@ -294,6 +396,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
                     keypadInput_.size() < activeKeypad_->passCode.size()) {
                     keypadInput_.push_back('0');
+                    audio.playSfx("keypad", 0.55f);
                 }
                 return;
             }
@@ -301,10 +404,11 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (!keypadInput_.empty()) {
                     keypadInput_.pop_back();
                 }
+                audio.playSfx("keypad", 0.50f);
                 return;
             }
             if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
-                submitKeypadInput(worldMap);
+                submitKeypadInput(worldMap, audio);
                 return;
             }
         }
@@ -372,13 +476,17 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 handleChestClick(clickPos, viewW, viewH, player);
                 break;
             case UiMode::HexAltar:
-                handleHexAltarClick(clickPos, viewW, viewH, player, hexSystem);
+                handleHexAltarClick(clickPos, viewW, viewH, player, hexSystem, audio);
                 break;
             case UiMode::KeypadPuzzle:
-                handleKeypadClick(clickPos, viewW, viewH, worldMap);
+                handleKeypadClick(clickPos, viewW, viewH, worldMap, audio);
+                break;
+            case UiMode::AlarmChoice:
+                handleAlarmChoiceClick(clickPos, viewW, viewH, worldMap, audio);
                 break;
             case UiMode::None:
             case UiMode::TitleIntro:
+            case UiMode::EndingScreen:
                 break;
         }
     }
@@ -578,7 +686,8 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
                                    int viewW,
                                    int viewH,
                                    Player& player,
-                                   HexSystem& hexSystem) {
+                                   HexSystem& hexSystem,
+                                   AudioManager& audio) {
     const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 740.0f, 380.0f);
 
     const SDL_FRect acceptBtn{panel.x + 110.0f, panel.y + panel.h - 76.0f, 230.0f, 46.0f};
@@ -594,6 +703,7 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
         !activeAltar_->used) {
         if (hexSystem.activateHex(activeAltar_->linkedHexId)) {
             player.recalculateHexEffects(hexSystem);
+            audio.playSfx("hex", 0.90f);
             activeAltar_->used = true;
             closeAll();
         } else {
@@ -603,7 +713,11 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
     }
 }
 
-void UiSystem::handleKeypadClick(Vec2 mousePos, int viewW, int viewH, Room& worldMap) {
+void UiSystem::handleKeypadClick(Vec2 mousePos,
+                                 int viewW,
+                                 int viewH,
+                                 Room& worldMap,
+                                 AudioManager& audio) {
     const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 420.0f, 490.0f);
     const SDL_FRect closeBtn{panel.x + panel.w - 106.0f, panel.y + 12.0f, 92.0f, 30.0f};
     if (pointInRect(mousePos, closeBtn)) {
@@ -642,15 +756,59 @@ void UiSystem::handleKeypadClick(Vec2 mousePos, int viewW, int viewH, Room& worl
 
         if (i == 9) {
             keypadInput_.clear();
+            audio.playSfx("keypad", 0.50f);
         } else if (i == 11) {
-            submitKeypadInput(worldMap);
+            submitKeypadInput(worldMap, audio);
         } else {
             const char digit = kButtons[i][0];
             if (keypadInput_.size() < activeKeypad_->passCode.size()) {
                 keypadInput_.push_back(digit);
             }
+            audio.playSfx("keypad", 0.55f);
         }
         return;
+    }
+}
+
+void UiSystem::handleAlarmChoiceClick(Vec2 mousePos,
+                                      int viewW,
+                                      int viewH,
+                                      Room& worldMap,
+                                      AudioManager& audio) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 700.0f, 350.0f);
+    const SDL_FRect triggerBtn{panel.x + 56.0f, panel.y + panel.h - 76.0f, 270.0f, 46.0f};
+    const SDL_FRect silentBtn{
+        panel.x + panel.w - 326.0f, panel.y + panel.h - 76.0f, 270.0f, 46.0f};
+
+    if (pointInRect(mousePos, triggerBtn)) {
+        triggerAlarmSelection(worldMap, audio);
+    } else if (pointInRect(mousePos, silentBtn)) {
+        closeAll();
+    }
+}
+
+void UiSystem::handleEndingScreenClick(Vec2 mousePos, int viewW, int viewH) {
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+    const float uiScale =
+        std::clamp(std::min(winW / 1280.0f, winH / 720.0f), 0.75f, 1.15f);
+    const SDL_FRect card =
+        computeCompactModalRect(viewW, viewH, 860.0f * uiScale, 540.0f * uiScale);
+
+    const float btnW = 240.0f * uiScale;
+    const float btnH = 44.0f * uiScale;
+    const float gap = 28.0f * uiScale;
+    const float totalW = 2.0f * btnW + gap;
+    const float startX = card.x + (card.w - totalW) * 0.5f;
+    const float btnY = card.y + card.h - 68.0f * uiScale;
+
+    const SDL_FRect restartBtn{startX, btnY, btnW, btnH};
+    const SDL_FRect quitBtn{startX + btnW + gap, btnY, btnW, btnH};
+
+    if (pointInRect(mousePos, restartBtn)) {
+        restartRequested_ = true;
+    } else if (pointInRect(mousePos, quitBtn)) {
+        quitRequested_ = true;
     }
 }
 
@@ -2009,6 +2167,225 @@ void UiSystem::renderKeypadModal(SDL_Renderer* renderer, int viewW, int viewH) {
                     modalFeedback_);
 }
 
+void UiSystem::renderAlarmChoiceModal(SDL_Renderer* renderer, int viewW, int viewH) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 700.0f, 350.0f);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 18, 12, 16, 248);
+    SDL_RenderFillRect(renderer, &panel);
+    SDL_SetRenderDrawColor(renderer, 214, 108, 62, 255);
+    SDL_RenderRect(renderer, &panel);
+
+    drawCenteredText(renderer,
+                     panel.x + panel.w * 0.5f,
+                     panel.y + 26.0f,
+                     1.8f,
+                     ColorRGBA{245, 178, 72, 255},
+                     "TERMINAL SYRENY ALARMOWEJ");
+
+    float cursorY = panel.y + 78.0f;
+    cursorY = drawWrappedText(
+        renderer,
+        panel.x + 36.0f,
+        cursorY,
+        panel.w - 72.0f,
+        24.0f,
+        1.35f,
+        ColorRGBA{228, 224, 218, 255},
+        "Uruchomienie syreny odciagnie i zdezorientuje zwyklych zakazonych na "
+        "korytarzach Oddzialu oraz Prosektorium - przejdziesz bez marnowania amunicji.\n\n"
+        "OSTRZEZENIE: Ryk syreny dotrze jednak do Krematorium i obudzi gniew "
+        "Straznika strzegacego wyjscia.",
+        true);
+    (void)cursorY;
+
+    const SDL_FRect triggerBtn{panel.x + 56.0f, panel.y + panel.h - 76.0f, 270.0f, 46.0f};
+    const SDL_FRect silentBtn{
+        panel.x + panel.w - 326.0f, panel.y + panel.h - 76.0f, 270.0f, 46.0f};
+
+    SDL_SetRenderDrawColor(renderer, 112, 28, 32, 255);
+    SDL_RenderFillRect(renderer, &triggerBtn);
+    SDL_SetRenderDrawColor(renderer, 245, 92, 86, 255);
+    SDL_RenderRect(renderer, &triggerBtn);
+    drawCenteredText(renderer,
+                     triggerBtn.x + triggerBtn.w * 0.5f,
+                     triggerBtn.y + 15.0f,
+                     1.35f,
+                     ColorRGBA{255, 236, 225, 255},
+                     "[1] URUCHOM ALARM");
+
+    SDL_SetRenderDrawColor(renderer, 30, 36, 48, 255);
+    SDL_RenderFillRect(renderer, &silentBtn);
+    SDL_SetRenderDrawColor(renderer, 118, 138, 168, 255);
+    SDL_RenderRect(renderer, &silentBtn);
+    drawCenteredText(renderer,
+                     silentBtn.x + silentBtn.w * 0.5f,
+                     silentBtn.y + 15.0f,
+                     1.35f,
+                     ColorRGBA{225, 232, 244, 255},
+                     "[2] ZOSTAW W CISZY");
+}
+
+void UiSystem::renderEndingScreen(SDL_Renderer* renderer,
+                                  int viewW,
+                                  int viewH,
+                                  const Room& worldMap,
+                                  const HexSystem& hexSystem) {
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+
+    const SDL_FRect full{0.0f, 0.0f, winW, winH};
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 3, 4, 8, 244);
+    SDL_RenderFillRect(renderer, &full);
+
+    const float uiScale =
+        std::clamp(std::min(winW / 1280.0f, winH / 720.0f), 0.75f, 1.15f);
+    const SDL_FRect card =
+        computeCompactModalRect(viewW, viewH, 860.0f * uiScale, 540.0f * uiScale);
+    const float centerX = card.x + card.w * 0.5f;
+    const float padX = 48.0f * uiScale;
+    const float innerW = card.w - padX * 2.0f;
+
+    const bool alarm = worldMap.alarmTriggered();
+    const auto& activeHexes = hexSystem.activeHexIds();
+    const bool goodEnding = (!alarm && activeHexes.size() <= 1);
+
+    const ColorRGBA borderCol =
+        goodEnding ? ColorRGBA{72, 190, 128, 255} : ColorRGBA{188, 48, 58, 255};
+    const ColorRGBA titleCol =
+        goodEnding ? ColorRGBA{88, 232, 152, 255} : ColorRGBA{238, 66, 74, 255};
+
+    SDL_SetRenderDrawColor(renderer, 11, 13, 19, 252);
+    SDL_RenderFillRect(renderer, &card);
+    SDL_SetRenderDrawColor(renderer, borderCol.r, borderCol.g, borderCol.b, 255);
+    SDL_RenderRect(renderer, &card);
+
+    float cursorY = card.y + 30.0f * uiScale;
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     2.1f * uiScale,
+                     titleCol,
+                     goodEnding ? "ZAKONCZENIE 1 - CZYSTA UCIECZKA"
+                                : "ZAKONCZENIE 2 - ZBYT WYSOKA CENA");
+    cursorY += 38.0f * uiScale;
+
+    SDL_SetRenderDrawColor(renderer, borderCol.r, borderCol.g, borderCol.b, 160);
+    SDL_RenderLine(renderer, card.x + padX, cursorY, card.x + card.w - padX, cursorY);
+    cursorY += 20.0f * uiScale;
+
+    const std::string storyText =
+        goodEnding
+            ? "Uciekles z kompleksu Echo-4, zachowujac wlasne zmysly i czlowieczenstwo. "
+              "Nie uruchamiajac syreny alarmowej, nie zbudziles koszmaru z glebi osrodka, "
+              "a ciemnosc pozostala zamknieta za stalowa sluza."
+            : "Fizycznie opusciles mury kompleksu, ale wszystko mialo swoja cene. "
+              "Poswiecone w paktach zmysly oraz przebudzony w glebi korytarzy chaos "
+              "naznaczyly Twoj umysl na zawsze.";
+
+    cursorY = drawWrappedText(renderer,
+                              card.x + padX,
+                              cursorY,
+                              innerW,
+                              23.0f * uiScale,
+                              1.32f * uiScale,
+                              ColorRGBA{218, 224, 236, 255},
+                              storyText,
+                              true);
+
+    cursorY += 22.0f * uiScale;
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     1.42f * uiScale,
+                     ColorRGBA{242, 208, 128, 255},
+                     "PODSUMOWANIE DECYZJI");
+    cursorY += 28.0f * uiScale;
+
+    const std::string alarmLine =
+        alarm ? "Syrena Alarmowa: URUCHOMIONA (rozbudzono gniew Straznika)"
+              : "Syrena Alarmowa: CISZA (zachowano ostroznosc)";
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     1.3f * uiScale,
+                     alarm ? ColorRGBA{240, 96, 98, 255} : ColorRGBA{112, 224, 148, 255},
+                     alarmLine);
+    cursorY += 30.0f * uiScale;
+
+    char hexHeader[96]{};
+    std::snprintf(hexHeader,
+                  sizeof(hexHeader),
+                  "Zaplacona cena - Aktywne Hexy (%zu):",
+                  activeHexes.size());
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     1.3f * uiScale,
+                     ColorRGBA{225, 195, 195, 255},
+                     hexHeader);
+    cursorY += 24.0f * uiScale;
+
+    if (activeHexes.empty()) {
+        drawCenteredText(renderer,
+                         centerX,
+                         cursorY,
+                         1.22f * uiScale,
+                         ColorRGBA{165, 205, 178, 255},
+                         "Brak zawartych paktow - ocalono pelnie wszystkich zmyslow.");
+    } else {
+        for (const auto& hexId : activeHexes) {
+            const HexDeal* deal = hexSystem.findDeal(hexId);
+            const std::string line =
+                deal != nullptr
+                    ? ("* " + deal->name + " [" + deal->priceDescription + "]")
+                    : ("* " + hexId);
+            cursorY = drawWrappedText(renderer,
+                                      card.x + padX,
+                                      cursorY,
+                                      innerW,
+                                      20.0f * uiScale,
+                                      1.18f * uiScale,
+                                      ColorRGBA{235, 128, 132, 255},
+                                      line,
+                                      true);
+            cursorY += 4.0f * uiScale;
+        }
+    }
+
+    const float btnW = 240.0f * uiScale;
+    const float btnH = 44.0f * uiScale;
+    const float gap = 28.0f * uiScale;
+    const float totalW = 2.0f * btnW + gap;
+    const float startX = card.x + (card.w - totalW) * 0.5f;
+    const float btnY = card.y + card.h - 68.0f * uiScale;
+
+    const SDL_FRect restartBtn{startX, btnY, btnW, btnH};
+    const SDL_FRect quitBtn{startX + btnW + gap, btnY, btnW, btnH};
+
+    SDL_SetRenderDrawColor(renderer, 34, 58, 46, 255);
+    SDL_RenderFillRect(renderer, &restartBtn);
+    SDL_SetRenderDrawColor(renderer, 102, 212, 146, 255);
+    SDL_RenderRect(renderer, &restartBtn);
+    drawCenteredText(renderer,
+                     restartBtn.x + restartBtn.w * 0.5f,
+                     restartBtn.y + 14.0f * uiScale,
+                     1.3f * uiScale,
+                     ColorRGBA{235, 248, 240, 255},
+                     "[R] ZAGRAJ PONOWNIE");
+
+    SDL_SetRenderDrawColor(renderer, 54, 28, 32, 255);
+    SDL_RenderFillRect(renderer, &quitBtn);
+    SDL_SetRenderDrawColor(renderer, 205, 90, 96, 255);
+    SDL_RenderRect(renderer, &quitBtn);
+    drawCenteredText(renderer,
+                     quitBtn.x + quitBtn.w * 0.5f,
+                     quitBtn.y + 14.0f * uiScale,
+                     1.3f * uiScale,
+                     ColorRGBA{245, 228, 228, 255},
+                     "[ESC] WYJSCIE");
+}
+
 void UiSystem::render(SDL_Renderer* renderer,
                       const AssetManager& assets,
                       const Player& player,
@@ -2025,6 +2402,10 @@ void UiSystem::render(SDL_Renderer* renderer,
 
     if (mode_ == UiMode::TitleIntro) {
         renderTitleIntro(renderer, viewW, viewH);
+        return;
+    }
+    if (mode_ == UiMode::EndingScreen) {
+        renderEndingScreen(renderer, viewW, viewH, worldMap, hexSystem);
         return;
     }
 
@@ -2052,8 +2433,12 @@ void UiSystem::render(SDL_Renderer* renderer,
         case UiMode::KeypadPuzzle:
             renderKeypadModal(renderer, viewW, viewH);
             break;
+        case UiMode::AlarmChoice:
+            renderAlarmChoiceModal(renderer, viewW, viewH);
+            break;
         case UiMode::None:
         case UiMode::TitleIntro:
+        case UiMode::EndingScreen:
             break;
     }
 }

@@ -67,6 +67,8 @@ enum class InteractiveKind : std::uint8_t {
     Chest = 0,
     HexAltar,
     Keypad,
+    AlarmTerminal,
+    ExitDoor,
 };
 
 struct InteractiveObject {
@@ -86,6 +88,9 @@ struct InteractiveObject {
     std::string targetDoorTag;
     std::string puzzleTitle;
     bool solved = false;
+
+    // Alarm terminal lure target
+    Vec2 lureTargetWorld{};
 };
 
 struct RayHit {
@@ -99,6 +104,26 @@ struct RayHit {
 struct GroundNote {
     Vec2 position{};
     std::string noteId;
+};
+
+enum class DecalKind : std::uint8_t {
+    BloodPool = 0,
+    BloodDrag,
+    OverturnedStroller,
+    CreepyTeddy,
+    ScatteredPapers,
+    BrokenGlass,
+    WallBlood,
+};
+
+struct MapDecal {
+    DecalKind kind = DecalKind::BloodPool;
+    int tileX = 0;
+    int tileY = 0;
+    Vec2 position{};
+    float angleDegrees = 0.0f;
+    float scale = 1.0f;
+    std::uint32_t variant = 0;
 };
 
 class Room {
@@ -156,6 +181,7 @@ public:
     [[nodiscard]] const std::vector<GroundItem>& groundItems() const {
         return groundItems_;
     }
+    [[nodiscard]] const std::vector<MapDecal>& decals() const { return decals_; }
     [[nodiscard]] std::optional<std::size_t> findNearestGroundItem(
         Vec2 worldPos,
         float maxPickupRadius) const;
@@ -189,6 +215,9 @@ public:
 
     void emitNoise(Vec2 origin, float radius);
 
+    [[nodiscard]] bool alarmTriggered() const { return alarmTriggered_; }
+    void triggerAlarm(Vec2 lureWorldPos);
+
 private:
     std::string id_;
     std::string name_ = "Kompleks Badawczy";
@@ -196,12 +225,14 @@ private:
     int height_ = 0;
     int spawnTileX_ = 2;
     int spawnTileY_ = 2;
+    bool alarmTriggered_ = false;
 
     std::vector<TileType> tiles_;
     std::vector<RoomZone> zones_;
     std::vector<WorldDoor> doors_;
     std::vector<GroundItem> groundItems_;
     std::vector<GroundNote> groundNotes_;
+    std::vector<MapDecal> decals_;
     std::vector<InteractiveObject> interactiveObjects_;
     std::vector<std::unique_ptr<Enemy>> enemies_;
 };

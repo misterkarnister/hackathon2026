@@ -25,9 +25,13 @@ public:
     bool loadAll();
     bool loadTexture(const std::string& key, const std::string& relativePath);
     bool loadOptionalTexture(const std::string& key, const std::string& relativePath);
+    bool loadOptionalTextureWithFallback(const std::string& key,
+                                         const std::string& primaryRelativePath,
+                                         const std::string& fallbackRelativePath);
 
     [[nodiscard]] const Texture* getTexture(const std::string& key) const;
     [[nodiscard]] std::filesystem::path resolvePath(const std::string& relativePath) const;
+    [[nodiscard]] std::string resolvePathUtf8(const std::string& relativePath) const;
 
 private:
     std::filesystem::path assetRoot_;

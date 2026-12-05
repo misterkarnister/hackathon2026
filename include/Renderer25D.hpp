@@ -113,6 +113,11 @@ private:
                            const std::string& textureKey,
                            const SDL_FRect& dstRect,
                            ColorRGBA fallbackColor);
+    void drawTextureTintedOrRect(const AssetManager& assets,
+                                 const std::string& textureKey,
+                                 const SDL_FRect& dstRect,
+                                 ColorRGBA tint,
+                                 ColorRGBA fallbackColor);
     void drawItemGraphic(const AssetManager& assets,
                          const ItemInstance& item,
                          const SDL_FRect& dstRect);
@@ -128,8 +133,19 @@ private:
                          int maxTx,
                          int minTy,
                          int maxTy);
+    void renderFloorDecals(const Room& room,
+                           const AssetManager& assets,
+                           int minTx,
+                           int maxTx,
+                           int minTy,
+                           int maxTy);
     void renderCorpsesItemsAndNotesPass(const Room& room, const AssetManager& assets);
     void renderWallBlock(const Room& room, const AssetManager& assets, int tx, int ty);
+    void renderWallFrontDetails(const Room& room,
+                                const AssetManager& assets,
+                                int tx,
+                                int ty,
+                                const SDL_FRect& frontRect);
     void renderClosedDoorBlock(const WorldDoor& door, const AssetManager& assets);
     void renderInteractiveProp(const InteractiveObject& prop, const AssetManager& assets);
     void renderEnemy(const Enemy& enemy, const AssetManager& assets);

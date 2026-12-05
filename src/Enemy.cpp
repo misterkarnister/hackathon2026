@@ -33,6 +33,20 @@ void Enemy::alertToNoise(Vec2 noiseOrigin, float noiseRadius) {
     }
 }
 
+void Enemy::onAlarmTriggered(Vec2 lureWorldPos) {
+    if (!isAlive()) {
+        return;
+    }
+
+    distractedByAlarm_ = true;
+    distractionTarget_ = lureWorldPos;
+    distractionTimer_ = 60.0f;
+    targetPosition_ = lureWorldPos;
+    alertMemoryTimer_ = 60.0f;
+    sightRange_ = 105.0f;
+    state_ = EnemyState::Investigating;
+}
+
 void Enemy::takeDamage(float amount, Vec2 knockbackVelocity, const Room& room) {
     if (!isAlive() || amount <= 0.0f) {
         return;
@@ -69,11 +83,13 @@ AABB Enemy::collider() const {
 }
 
 AABB Enemy::hitBox() const {
+    const float w = visualWidth();
+    const float h = visualHeight();
     return AABB{
-        position_.x - kVisualWidth * 0.5f,
-        position_.y - kVisualHeight + 4.0f,
-        kVisualWidth,
-        kVisualHeight,
+        position_.x - w * 0.5f,
+        position_.y - h + 4.0f,
+        w,
+        h,
     };
 }
 
@@ -159,6 +175,11 @@ void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
         state_ = EnemyState::Chasing;
         targetPosition_ = player.position();
         alertMemoryTimer_ = 4.5f;
+    } else if (distractedByAlarm_ && distractionTimer_ > 0.0f) {
+        distractionTimer_ = std::max(0.0f, distractionTimer_ - deltaSeconds);
+        state_ = EnemyState::Investigating;
+        targetPosition_ = distractionTarget_;
+        alertMemoryTimer_ = std::max(alertMemoryTimer_, 2.0f);
     } else if (state_ == EnemyState::Chasing) {
         if (alertMemoryTimer_ > 0.0f) {
             state_ = EnemyState::Investigating;
@@ -202,6 +223,109 @@ void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
         const Vec2 toPatrol = patrolPoint - position_;
         if (toPatrol.lengthSquared() > 16.0f) {
             moveWithCollisions(toPatrol.normalized() * (28.0f * deltaSeconds), room);
+        }
+    }
+}
+
+BossEnemy::BossEnemy(Vec2 spawnWorldPos)
+    : Enemy(spawnWorldPos) {
+    // Calm / weakened baseline when alarm was NOT triggered (-20% HP vs 200 enraged max)
+    health_ = 160.0f;
+    maxHealth_ = 160.0f;
+    chaseSpeed_ = 112.0f;
+    investigateSpeed_ = 78.0f;
+    sightRange_ = 215.0f;
+    attackRange_ = 46.0f;
+    attackDamage_ = 26.0f;
+    attackCooldown_ = 1.10f;
+}
+
+void BossEnemy::onAlarmTriggered(Vec2 lureWorldPos) {
+    (void)lureWorldPos;
+    if (!isAlive() || enraged_) {
+        return;
+    }
+
+    enraged_ = true;
+    maxHealth_ = 200.0f;
+    health_ = std::min(200.0f, health_ + 40.0f);
+    chaseSpeed_ = 145.0f * 1.30f; // +30% speed boost when enraged by the siren
+    investigateSpeed_ = 125.0f;
+    sightRange_ = 360.0f;
+    attackCooldown_ = 0.82f;
+}
+
+void BossEnemy::update(float deltaSeconds, Player& player, const Room& room) {
+    if (!isAlive()) {
+        return;
+    }
+
+    updateTimersAndKnockback(deltaSeconds, room);
+    idlePhase_ += deltaSeconds * 1.4f;
+
+    if (!player.isAlive() || room.isSafeZoneAt(player.position())) {
+        state_ = EnemyState::Idle;
+        return;
+    }
+
+    const Vec2 toPlayer = player.position() - position_;
+    const float distToPlayer = toPlayer.length();
+
+    const Vec2 eyeWorld{position_.x, position_.y - 24.0f};
+    const Vec2 playerBodyWorld{player.position().x, player.position().y - 16.0f};
+    bool seesPlayer =
+        (distToPlayer <= sightRange_) && room.hasLineOfSight(eyeWorld, playerBodyWorld);
+
+    // Enraged Butterfly Effect: immediately detects player upon entering the final sector
+    if (enraged_ && !seesPlayer) {
+        const RoomZone* bossZone = room.findZoneAt(homePosition_);
+        if (bossZone != nullptr && bossZone == room.findZoneAt(player.position())) {
+            seesPlayer = true;
+        }
+    }
+
+    if (seesPlayer) {
+        state_ = EnemyState::Chasing;
+        targetPosition_ = player.position();
+        alertMemoryTimer_ = enraged_ ? 10.0f : 4.5f;
+    } else if (state_ == EnemyState::Chasing) {
+        if (alertMemoryTimer_ > 0.0f) {
+            state_ = EnemyState::Investigating;
+        } else {
+            state_ = EnemyState::Idle;
+        }
+    } else if (state_ == EnemyState::Investigating && alertMemoryTimer_ <= 0.0f) {
+        state_ = EnemyState::Idle;
+    }
+
+    if (distToPlayer <= attackRange_) {
+        if (attackTimer_ <= 0.0f) {
+            const Vec2 pushDir = toPlayer.normalized();
+            player.takeDamage(attackDamage_, pushDir * 230.0f, room);
+            attackTimer_ = attackCooldown_;
+        }
+        return;
+    }
+
+    if (state_ == EnemyState::Chasing) {
+        const Vec2 dir = toPlayer.normalized();
+        moveWithCollisions(dir * (chaseSpeed_ * deltaSeconds), room);
+    } else if (state_ == EnemyState::Investigating) {
+        const Vec2 toTarget = targetPosition_ - position_;
+        if (toTarget.lengthSquared() > 144.0f) {
+            const Vec2 dir = toTarget.normalized();
+            moveWithCollisions(dir * (investigateSpeed_ * deltaSeconds), room);
+        } else if (alertMemoryTimer_ > 1.2f) {
+            alertMemoryTimer_ = 1.2f;
+        }
+    } else {
+        const Vec2 patrolPoint{
+            homePosition_.x + std::cos(idlePhase_) * 24.0f,
+            homePosition_.y + std::sin(idlePhase_ * 0.6f) * 18.0f,
+        };
+        const Vec2 toPatrol = patrolPoint - position_;
+        if (toPatrol.lengthSquared() > 16.0f) {
+            moveWithCollisions(toPatrol.normalized() * (24.0f * deltaSeconds), room);
         }
     }
 }

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL_render.h>
 
+#include <cstdint>
 #include <filesystem>
 
 namespace hackathon {
@@ -25,6 +26,8 @@ public:
     [[nodiscard]] float height() const { return height_; }
 
     bool setBlendMode(SDL_BlendMode blendMode) const;
+    bool setColorMod(std::uint8_t r, std::uint8_t g, std::uint8_t b) const;
+    bool setAlphaMod(std::uint8_t a) const;
     bool render(SDL_Renderer* renderer, const SDL_FRect& destination) const;
     bool render(SDL_Renderer* renderer, float x, float y) const;
     bool renderRotated(SDL_Renderer* renderer,
