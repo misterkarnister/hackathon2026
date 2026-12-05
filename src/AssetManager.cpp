@@ -169,6 +169,27 @@ bool AssetManager::loadAll() {
         }
     }
 
+    // Idle pose per facing direction, with unarmed, knife and pistol variants.
+    struct IdleSet {
+        const char* keyPrefix;
+        const char* filePrefix;
+    };
+    static constexpr std::array<IdleSet, 3> kIdleSets{{
+        {"player_idle", "unarmed"},
+        {"player_idle_knife", "knife"},
+        {"player_idle_pistol", "pistol"},
+    }};
+    for (const auto& set : kIdleSets) {
+        for (const char* dir : kDirectionKeys) {
+            char key[48]{};
+            char path[96]{};
+            std::snprintf(key, sizeof(key), "%s_%s", set.keyPrefix, dir);
+            std::snprintf(
+                path, sizeof(path), "textures/spoczynek/%s_%s.png", set.filePrefix, dir);
+            loadOptionalTexture(key, path);
+        }
+    }
+
     if (const Texture* cone = getTexture("light_cone"); cone != nullptr) {
         cone->setBlendMode(SDL_BLENDMODE_ADD);
     }

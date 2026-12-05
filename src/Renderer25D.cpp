@@ -1517,30 +1517,51 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         break;
     }
 
-    const int frame = player.isWalking()
+    const bool walking = player.isWalking();
+    const int frame = walking
                           ? std::clamp(player.walkFrame(), 0, Player::kWalkFrameCount - 1) + 1
                           : 1;
 
     // The equipped weapon decides which character sheet is shown. There is no
-    // dedicated pipe art, so every melee weapon uses the knife set.
+    // dedicated pipe art, so every melee weapon uses the knife set. While standing
+    // still we use the dedicated idle pose for the current facing direction.
     const char* walkPrefix = "player_walk";
+    const char* idlePrefix = "player_idle";
     if (const ItemInstance* equipped = player.inventory().equippedItem();
         equipped != nullptr) {
         if (equipped->type == ItemType::Pistol) {
             walkPrefix = "player_pistol";
+            idlePrefix = "player_idle_pistol";
         } else if (equipped->type == ItemType::MeleeWeapon) {
             walkPrefix = "player_knife";
+            idlePrefix = "player_idle_knife";
         }
     }
 
     char spriteKey[48]{};
-    std::snprintf(spriteKey, sizeof(spriteKey), "%s_%s_%d", walkPrefix, directionKey, frame);
+    if (walking) {
+        std::snprintf(spriteKey, sizeof(spriteKey), "%s_%s_%d", walkPrefix, directionKey, frame);
+    } else {
+        std::snprintf(spriteKey, sizeof(spriteKey), "%s_%s", idlePrefix, directionKey);
+    }
 
     const Texture* tex = assets.getTexture(spriteKey);
+    if ((tex == nullptr || !tex->valid()) && !walking) {
+        char armedWalkKey[48]{};
+        std::snprintf(
+            armedWalkKey, sizeof(armedWalkKey), "%s_%s_1", walkPrefix, directionKey);
+        tex = assets.getTexture(armedWalkKey);
+    }
     if (tex == nullptr || !tex->valid()) {
         char unarmedKey[48]{};
         std::snprintf(unarmedKey, sizeof(unarmedKey), "player_walk_%s_%d", directionKey, frame);
         tex = assets.getTexture(unarmedKey);
+    }
+    if (tex == nullptr || !tex->valid()) {
+        char unarmedIdleKey[48]{};
+        std::snprintf(
+            unarmedIdleKey, sizeof(unarmedIdleKey), "player_idle_%s", directionKey);
+        tex = assets.getTexture(unarmedIdleKey);
     }
     if (tex == nullptr || !tex->valid()) {
         tex = assets.getTexture("player_idle");
