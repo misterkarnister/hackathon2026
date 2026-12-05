@@ -2,8 +2,8 @@
 # Each HexAltar on the map is bound to ONE specific Hex ID and becomes permanently extinguished once used.
 
 hex_begin utracone_oko
-name Pakt Utraconego Ok
-price POLE WIDZENIA -50% (wycieta lewego oka)
+name Pakt Utraconego Oka
+price POLE WIDZENIA -50% (wycieta lewa polowa snopa latarki)
 boon Bron biala zadaje +100% obrazen i zuzywa sie 2x wolniej
 fov_mult 0.5
 fov_keep_half right
@@ -40,7 +40,6 @@ vision_mult 1.42
 speed_mult 1.24
 hex_end
 
-# Trial altar (starting safe room) - touches several senses so the hex pipeline can be verified early.
 hex_begin pakt_proby
 name Pakt Proby
 price ZDROWIE -15 Max HP (oslabienie ciala)
