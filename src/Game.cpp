@@ -606,21 +606,29 @@ void Game::updateGlassTraps(float dt) {
         return;
     }
 
-    // Pakt Wypalonych Zyl: complete immunity to broken glass (noise and damage).
-    if (player_.hexBonuses().glassImmune) {
-        return;
-    }
-
     const int tx = static_cast<int>(
         std::floor(player_.position().x / Room::kTileSize));
     const int ty = static_cast<int>(
         std::floor(player_.position().y / Room::kTileSize));
     const int tileKey = ty * worldMap_.width() + tx;
+    bool enteredNewTile = false;
 
-    if (tileKey == lastPlayerTileKey_) {
+    if (tileKey != lastPlayerTileKey_) {
+        // Leaving a glass tile ends its cooldown. Re-entering must deal damage
+        // again, while moving inside the same tile must not.
+        glassCooldowns_.erase(lastPlayerTileKey_);
+        lastPlayerTileKey_ = tileKey;
+        enteredNewTile = true;
+    }
+
+    // Pakt Wypalonych Zyl: complete immunity to broken glass (noise and damage).
+    if (player_.hexBonuses().glassImmune) {
         return;
     }
-    lastPlayerTileKey_ = tileKey;
+
+    if (!enteredNewTile) {
+        return;
+    }
 
     if (glassCooldowns_.find(tileKey) != glassCooldowns_.end()) {
         return;
@@ -749,7 +757,10 @@ void Game::updateSixthSense(float dt) {
             continue;
         }
 
-        if (!Renderer25D::isPointInFlashlightCone(
+        const bool throughWalls =
+            player_.hexBonuses().sixthSenseThroughWalls;
+        if (throughWalls ||
+            !Renderer25D::isPointInFlashlightCone(
                 worldMap_, player_, enemyPtr->position())) {
             sixthSensePulses_.push_back(SixthSensePulseVfx{
                 enemyPtr->position(),

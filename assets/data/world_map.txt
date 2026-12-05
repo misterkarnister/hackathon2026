@@ -95,6 +95,8 @@ item  27 6 ammo 6
 item 5 16 knife
 item 7 18 pistol 6
 item  28 20 ammo 6
+hex_altar 9 15 zmiazdzona_dlon
+hex_altar 9 19 wypalone_zyly
 
 # Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key
 item 18 29 melee_pipe 10

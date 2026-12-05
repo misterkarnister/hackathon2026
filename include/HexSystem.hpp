@@ -29,6 +29,7 @@ struct HexDeal {
     float pistolNoiseMultiplier = 1.0f;
     float pistolReloadMultiplier = 1.0f;
     float healOnKill = 0.0f;
+    bool sixthSenseThroughWalls = false;
 
     // Inventory / movement / hazard modifiers
     int inventorySlotsDelta = 0; // Negative values permanently shrink the backpack

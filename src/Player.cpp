@@ -174,6 +174,8 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         bonuses.healOnKill += deal->healOnKill;
         bonuses.silentSteps = bonuses.silentSteps || deal->silentSteps;
         bonuses.glassImmune = bonuses.glassImmune || deal->glassImmune;
+        bonuses.sixthSenseThroughWalls =
+            bonuses.sixthSenseThroughWalls || deal->sixthSenseThroughWalls;
         inventorySlotsDelta += deal->inventorySlotsDelta;
     }
 

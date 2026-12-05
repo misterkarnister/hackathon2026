@@ -87,6 +87,7 @@ struct PlayerHexBonuses {
     int inventorySlotsDelta = 0;
     bool silentSteps = false;
     bool glassImmune = false;
+    bool sixthSenseThroughWalls = false;
 };
 
 } // namespace hackathon

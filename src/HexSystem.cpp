@@ -92,6 +92,11 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
             iss >> current.maxHealthDelta;
         } else if (key == "sixth_sense_mult") {
             iss >> current.sixthSenseMultiplier;
+        } else if (key == "sixth_sense_through_walls") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.sixthSenseThroughWalls = (flag != 0);
+            }
         } else if (key == "hallucinations") {
             int flag = 0;
             if (iss >> flag) {
@@ -211,6 +216,7 @@ void HexSystem::buildFallbackCatalog() {
     crushedHand.boonDescription =
         "Szosty Zmysl +100% zasiegu (czerwone pulsy widoczne przez sciany)";
     crushedHand.sixthSenseMultiplier = 2.00f;
+    crushedHand.sixthSenseThroughWalls = true;
     crushedHand.inventorySlotsDelta = -2;
     crushedHand.pistolReloadMultiplier = 1.60f;
     catalog_.push_back(crushedHand);

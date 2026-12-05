@@ -56,6 +56,7 @@ name Pakt Zmiazdzonej Dloni
 price EKWIPUNEK 6 -> 4 sloty (nadmiar wypada pod oltarzem) oraz +60% czasu przeladowania broni palnej
 boon Szosty Zmysl +100% zasiegu (czerwone pulsy widoczne przez sciany)
 sixth_sense_mult 2.00
+sixth_sense_through_walls 1
 inventory_slots_delta -2
 pistol_reload_mult 1.60
 hex_end
