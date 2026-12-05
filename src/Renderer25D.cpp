@@ -834,10 +834,28 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
     const int frame = player.isWalking()
                           ? std::clamp(player.walkFrame(), 0, Player::kWalkFrameCount - 1) + 1
                           : 1;
-    char spriteKey[40]{};
-    std::snprintf(spriteKey, sizeof(spriteKey), "player_walk_%s_%d", directionKey, frame);
+
+    // The equipped weapon decides which character sheet is shown. There is no
+    // dedicated pipe art, so every melee weapon uses the knife set.
+    const char* walkPrefix = "player_walk";
+    if (const ItemInstance* equipped = player.inventory().equippedItem();
+        equipped != nullptr) {
+        if (equipped->type == ItemType::Pistol) {
+            walkPrefix = "player_pistol";
+        } else if (equipped->type == ItemType::MeleeWeapon) {
+            walkPrefix = "player_knife";
+        }
+    }
+
+    char spriteKey[48]{};
+    std::snprintf(spriteKey, sizeof(spriteKey), "%s_%s_%d", walkPrefix, directionKey, frame);
 
     const Texture* tex = assets.getTexture(spriteKey);
+    if (tex == nullptr || !tex->valid()) {
+        char unarmedKey[48]{};
+        std::snprintf(unarmedKey, sizeof(unarmedKey), "player_walk_%s_%d", directionKey, frame);
+        tex = assets.getTexture(unarmedKey);
+    }
     if (tex == nullptr || !tex->valid()) {
         tex = assets.getTexture("player_idle");
     }

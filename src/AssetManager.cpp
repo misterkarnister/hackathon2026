@@ -61,7 +61,7 @@ bool AssetManager::loadAll() {
         const char* relativePath;
     };
 
-    constexpr std::array<TextureEntry, 18> kExpectedTextures{{
+    constexpr std::array<TextureEntry, 19> kExpectedTextures{{
         {"placeholder", "textures/placeholder.png"},
         {"tile_floor", "textures/tile_floor.png"},
         {"tile_wall_top", "textures/tile_wall_top.png"},
@@ -72,7 +72,8 @@ bool AssetManager::loadAll() {
         {"enemy_common", "textures/enemy_common.png"},
         {"enemy_dead", "textures/enemy_dead.png"},
         {"item_melee", "textures/item_melee.png"},
-        {"item_pistol", "textures/item_pistol.png"},
+        {"item_knife", "textures/postac_z_nozem/noz_64x64.png"},
+        {"item_pistol", "textures/postac_z_pistoletem/pistolet_64x64.png"},
         {"item_ammo", "textures/item_ammo.png"},
         {"item_medkit", "textures/item_medkit.png"},
         {"item_key", "textures/item_key.png"},
@@ -86,17 +87,34 @@ bool AssetManager::loadAll() {
         loadOptionalTexture(entry.key, entry.relativePath);
     }
 
-    // Player walk cycle: 4 frames for each of the 4 facing directions.
+    // Player walk cycle: 4 frames for each of the 4 facing directions. The unarmed,
+    // knife and pistol variants live in different folders but share the same naming.
+    struct WalkSet {
+        const char* keyPrefix;
+        const char* folder;
+    };
+    static constexpr std::array<WalkSet, 3> kWalkSets{{
+        {"player_walk", "Klatki_Bohater"},
+        {"player_knife", "postac_z_nozem"},
+        {"player_pistol", "postac_z_pistoletem"},
+    }};
     static constexpr std::array<const char*, 4> kDirectionKeys{{"front", "back", "left", "right"}};
     static constexpr std::array<const char*, 4> kDirectionFiles{{"przod", "tyl", "lewo", "prawo"}};
-    for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
-        for (int frame = 1; frame <= 4; ++frame) {
-            char key[40]{};
-            char path[96]{};
-            std::snprintf(key, sizeof(key), "player_walk_%s_%d", kDirectionKeys[dir], frame);
-            std::snprintf(
-                path, sizeof(path), "textures/Klatki_Bohater/%s_%d.png", kDirectionFiles[dir], frame);
-            loadOptionalTexture(key, path);
+    for (const auto& set : kWalkSets) {
+        for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
+            for (int frame = 1; frame <= 4; ++frame) {
+                char key[48]{};
+                char path[128]{};
+                std::snprintf(
+                    key, sizeof(key), "%s_%s_%d", set.keyPrefix, kDirectionKeys[dir], frame);
+                std::snprintf(path,
+                              sizeof(path),
+                              "textures/%s/%s_%d.png",
+                              set.folder,
+                              kDirectionFiles[dir],
+                              frame);
+                loadOptionalTexture(key, path);
+            }
         }
     }
 

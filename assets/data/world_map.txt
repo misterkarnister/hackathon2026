@@ -84,6 +84,9 @@ item  27 6 ammo 6
 note  24 4 note_06
 
 # Starting Cell, Reception & Archive - notes and light supplies only, no enemies
+# Test weapons next to the spawn point so both armed character sheets can be checked.
+item 5 16 knife
+item 7 18 pistol 6
 note  20 14 note_01
 note  29 14 note_03
 item  28 20 ammo 6
