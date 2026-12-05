@@ -77,6 +77,20 @@ bool Texture::setBlendMode(SDL_BlendMode blendMode) const {
     return SDL_SetTextureBlendMode(texture_, blendMode);
 }
 
+bool Texture::setColorMod(std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
+    if (texture_ == nullptr) {
+        return false;
+    }
+    return SDL_SetTextureColorMod(texture_, r, g, b);
+}
+
+bool Texture::setAlphaMod(std::uint8_t a) const {
+    if (texture_ == nullptr) {
+        return false;
+    }
+    return SDL_SetTextureAlphaMod(texture_, a);
+}
+
 bool Texture::render(SDL_Renderer* renderer, const SDL_FRect& destination) const {
     if (renderer == nullptr || texture_ == nullptr) {
         return false;

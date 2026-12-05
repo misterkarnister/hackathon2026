@@ -154,9 +154,20 @@ void Renderer25D::drawTextureOrRect(const AssetManager& assets,
                                     const std::string& textureKey,
                                     const SDL_FRect& dstRect,
                                     ColorRGBA fallbackColor) {
+    drawTextureTintedOrRect(
+        assets, textureKey, dstRect, ColorRGBA{255, 255, 255, 255}, fallbackColor);
+}
+
+void Renderer25D::drawTextureTintedOrRect(const AssetManager& assets,
+                                          const std::string& textureKey,
+                                          const SDL_FRect& dstRect,
+                                          ColorRGBA tint,
+                                          ColorRGBA fallbackColor) {
     if (const Texture* tex = assets.getTexture(textureKey);
         tex != nullptr && tex->valid()) {
+        tex->setColorMod(tint.r, tint.g, tint.b);
         tex->render(renderer_, dstRect);
+        tex->setColorMod(255, 255, 255);
         return;
     }
 
@@ -337,19 +348,35 @@ void Renderer25D::renderFloorPass(const Room& room,
             });
             const SDL_FRect tileRect{topLeft.x, topLeft.y, tileSize, tileSize};
 
+            const std::uint32_t tileHash =
+                static_cast<std::uint32_t>(tx * 73856093) ^
+                static_cast<std::uint32_t>(ty * 19349663);
+            int shade = 216 + static_cast<int>(tileHash % 36u);
+            if (((tileHash >> 8) % 7u) == 0u) {
+                shade -= 16;
+            }
+            const auto clampChannel = [](int v) -> std::uint8_t {
+                return static_cast<std::uint8_t>(std::clamp(v, 0, 255));
+            };
+            const ColorRGBA floorTint =
+                safeTile
+                    ? ColorRGBA{clampChannel(shade + 6), clampChannel(shade - 4),
+                                clampChannel(shade - 14), 255}
+                    : ColorRGBA{clampChannel(shade - 10), clampChannel(shade - 4),
+                                clampChannel(shade), 255};
+
             const bool alt = ((tx + ty) & 1) != 0;
             const ColorRGBA floorColor = safeTile
                                              ? (alt ? ColorRGBA{52, 45, 40, 255}
                                                     : ColorRGBA{46, 39, 34, 255})
                                              : (alt ? ColorRGBA{42, 46, 56, 255}
                                                     : ColorRGBA{37, 41, 50, 255});
-            drawTextureOrRect(assets, "tile_floor", tileRect, floorColor);
+            drawTextureTintedOrRect(assets, "tile_floor", tileRect, floorTint, floorColor);
 
-            if (assets.getTexture("tile_floor") == nullptr) {
-                SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-                SDL_SetRenderDrawColor(renderer_, 20, 22, 28, 90);
-                SDL_RenderRect(renderer_, &tileRect);
-            }
+            SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer_, 12, 14, 20,
+                                   assets.getTexture("tile_floor") != nullptr ? 48 : 90);
+            SDL_RenderRect(renderer_, &tileRect);
 
             // Open doorway threshold on floor (closed doors render as 2.5D blocks!)
             if (type == TileType::Door) {
@@ -361,8 +388,11 @@ void Renderer25D::renderFloorPass(const Room& room,
                         tileSize - 12.0f,
                         tileSize - 12.0f,
                     };
-                    drawTextureOrRect(
-                        assets, "tile_door", threshold, ColorRGBA{68, 62, 54, 255});
+                    drawTextureTintedOrRect(assets,
+                                            "tile_door",
+                                            threshold,
+                                            ColorRGBA{175, 175, 185, 255},
+                                            ColorRGBA{68, 62, 54, 255});
                 }
             }
         }
@@ -370,7 +400,7 @@ void Renderer25D::renderFloorPass(const Room& room,
 
     // Wall ambient occlusion floor shadows
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 4, 6, 10, 120);
+    SDL_SetRenderDrawColor(renderer_, 4, 6, 10, 125);
     for (int ty = minTy; ty <= maxTy; ++ty) {
         for (int tx = minTx; tx <= maxTx; ++tx) {
             const TileType type = room.tileAt(tx, ty);
@@ -391,6 +421,436 @@ void Renderer25D::renderFloorPass(const Room& room,
                 const SDL_FRect eastShadow{topLeft.x, topLeft.y, 10.0f, tileSize};
                 SDL_RenderFillRect(renderer_, &eastShadow);
             }
+        }
+    }
+
+    renderFloorDecals(room, assets, minTx, maxTx, minTy, maxTy);
+}
+
+void Renderer25D::renderFloorDecals(const Room& room,
+                                    const AssetManager& assets,
+                                    int minTx,
+                                    int maxTx,
+                                    int minTy,
+                                    int maxTy) {
+    const auto drawRotatedQuad = [this](Vec2 center,
+                                        float halfW,
+                                        float halfH,
+                                        float angleDeg,
+                                        SDL_FColor c0,
+                                        SDL_FColor c1) {
+        const float rad = angleDeg * (std::numbers::pi_v<float> / 180.0f);
+        const float cs = std::cos(rad);
+        const float sn = std::sin(rad);
+        const auto rot = [&](float lx, float ly) -> SDL_FPoint {
+            return SDL_FPoint{
+                center.x + lx * cs - ly * sn,
+                center.y + lx * sn + ly * cs,
+            };
+        };
+        const SDL_Vertex verts[4] = {
+            {rot(-halfW, -halfH), c0, {0.0f, 0.0f}},
+            {rot(halfW, -halfH), c1, {1.0f, 0.0f}},
+            {rot(halfW, halfH), c1, {1.0f, 1.0f}},
+            {rot(-halfW, halfH), c0, {0.0f, 1.0f}},
+        };
+        constexpr int indices[6] = {0, 1, 2, 0, 2, 3};
+        SDL_RenderGeometry(renderer_, nullptr, verts, 4, indices, 6);
+    };
+
+    const auto drawPolygonFan = [this](Vec2 center,
+                                       const float* radii,
+                                       int count,
+                                       float rotRad,
+                                       float flattenY,
+                                       SDL_FColor centerCol,
+                                       SDL_FColor edgeCol) {
+        if (count < 3 || count > 16) {
+            return;
+        }
+        SDL_Vertex verts[17]{};
+        verts[0] = {{center.x, center.y}, centerCol, {0.5f, 0.5f}};
+        for (int i = 0; i < count; ++i) {
+            const float theta =
+                rotRad + (2.0f * std::numbers::pi_v<float> * static_cast<float>(i)) /
+                             static_cast<float>(count);
+            verts[i + 1] = {
+                {center.x + std::cos(theta) * radii[i],
+                 center.y + std::sin(theta) * radii[i] * flattenY},
+                edgeCol,
+                {0.0f, 0.0f},
+            };
+        }
+        int indices[48]{};
+        for (int i = 0; i < count; ++i) {
+            indices[i * 3 + 0] = 0;
+            indices[i * 3 + 1] = 1 + i;
+            indices[i * 3 + 2] = 1 + ((i + 1) % count);
+        }
+        SDL_RenderGeometry(renderer_, nullptr, verts, count + 1, indices, count * 3);
+    };
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+
+    for (const auto& decal : room.decals()) {
+        if (decal.kind == DecalKind::WallBlood) {
+            continue;
+        }
+        if (decal.tileX < minTx - 1 || decal.tileX > maxTx + 1 ||
+            decal.tileY < minTy - 1 || decal.tileY > maxTy + 1) {
+            continue;
+        }
+
+        const Vec2 screenPos = worldToScreen(decal.position);
+        const float s = decal.scale;
+
+        const char* texKey = nullptr;
+        switch (decal.kind) {
+            case DecalKind::BloodPool:
+                texKey = "prop_blood_pool";
+                break;
+            case DecalKind::BloodDrag:
+                texKey = "prop_blood_drag";
+                break;
+            case DecalKind::OverturnedStroller:
+                texKey = "prop_stroller";
+                break;
+            case DecalKind::CreepyTeddy:
+                texKey = "prop_teddy";
+                break;
+            case DecalKind::ScatteredPapers:
+                texKey = "prop_papers";
+                break;
+            case DecalKind::BrokenGlass:
+                texKey = "prop_glass";
+                break;
+            case DecalKind::WallBlood:
+                break;
+        }
+
+        if (texKey != nullptr) {
+            if (const Texture* tex = assets.getTexture(texKey);
+                tex != nullptr && tex->valid()) {
+                const float size = 54.0f * s;
+                const SDL_FRect dst{
+                    screenPos.x - size * 0.5f,
+                    screenPos.y - size * 0.5f,
+                    size,
+                    size,
+                };
+                tex->renderRotated(renderer_, dst, static_cast<double>(decal.angleDegrees));
+                continue;
+            }
+        }
+
+        const float rotRad = decal.angleDegrees * (std::numbers::pi_v<float> / 180.0f);
+
+        switch (decal.kind) {
+            case DecalKind::BloodPool: {
+                float outerRadii[8]{};
+                float innerRadii[8]{};
+                for (int i = 0; i < 8; ++i) {
+                    const std::uint32_t h =
+                        (decal.variant * 2654435761u) ^ static_cast<std::uint32_t>(i * 977);
+                    const float jitter = 0.72f + static_cast<float>(h % 45u) * 0.012f;
+                    outerRadii[i] = 22.0f * s * jitter;
+                    innerRadii[i] = 11.5f * s * jitter;
+                }
+                drawPolygonFan(screenPos,
+                               outerRadii,
+                               8,
+                               rotRad,
+                               0.72f,
+                               SDL_FColor{0.36f, 0.04f, 0.06f, 0.85f},
+                               SDL_FColor{0.26f, 0.03f, 0.05f, 0.76f});
+                drawPolygonFan(Vec2{screenPos.x + 2.0f * s, screenPos.y + 1.0f * s},
+                               innerRadii,
+                               8,
+                               rotRad + 0.4f,
+                               0.68f,
+                               SDL_FColor{0.19f, 0.02f, 0.03f, 0.92f},
+                               SDL_FColor{0.24f, 0.03f, 0.04f, 0.82f});
+
+                SDL_SetRenderDrawColor(renderer_, 86, 10, 14, 195);
+                const SDL_FRect drop1{
+                    screenPos.x + 20.0f * s, screenPos.y - 9.0f * s, 5.0f * s, 4.0f * s};
+                const SDL_FRect drop2{
+                    screenPos.x - 23.0f * s, screenPos.y + 7.0f * s, 4.0f * s, 3.0f * s};
+                SDL_RenderFillRect(renderer_, &drop1);
+                SDL_RenderFillRect(renderer_, &drop2);
+                break;
+            }
+
+            case DecalKind::BloodDrag: {
+                const float cs = std::cos(rotRad);
+                const float sn = std::sin(rotRad);
+                const Vec2 perp{-sn, cs};
+                drawRotatedQuad(screenPos,
+                                26.0f * s,
+                                8.5f * s,
+                                decal.angleDegrees,
+                                SDL_FColor{0.34f, 0.04f, 0.06f, 0.84f},
+                                SDL_FColor{0.24f, 0.03f, 0.04f, 0.34f});
+                drawRotatedQuad(Vec2{screenPos.x + perp.x * 5.0f * s,
+                                     screenPos.y + perp.y * 5.0f * s},
+                                28.0f * s,
+                                2.4f * s,
+                                decal.angleDegrees,
+                                SDL_FColor{0.44f, 0.05f, 0.07f, 0.86f},
+                                SDL_FColor{0.28f, 0.03f, 0.05f, 0.25f});
+                drawRotatedQuad(Vec2{screenPos.x - perp.x * 5.5f * s,
+                                     screenPos.y - perp.y * 5.5f * s},
+                                25.0f * s,
+                                2.2f * s,
+                                decal.angleDegrees,
+                                SDL_FColor{0.40f, 0.04f, 0.06f, 0.82f},
+                                SDL_FColor{0.26f, 0.03f, 0.05f, 0.22f});
+                break;
+            }
+
+            case DecalKind::OverturnedStroller: {
+                const float cs = std::cos(rotRad);
+                const float sn = std::sin(rotRad);
+                const auto toScreen = [&](float lx, float ly) -> Vec2 {
+                    return Vec2{
+                        screenPos.x + (lx * cs - ly * sn) * s,
+                        screenPos.y + (lx * sn + ly * cs) * s,
+                    };
+                };
+
+                float bloodR[6] = {15.0f * s, 12.0f * s, 16.0f * s, 11.0f * s, 14.0f * s, 13.0f * s};
+                drawPolygonFan(toScreen(5.0f, 9.0f),
+                               bloodR,
+                               6,
+                               rotRad + 0.3f,
+                               0.65f,
+                               SDL_FColor{0.28f, 0.03f, 0.05f, 0.82f},
+                               SDL_FColor{0.20f, 0.02f, 0.04f, 0.68f});
+
+                const Vec2 hoodA = toScreen(-16.0f, -10.0f);
+                const Vec2 hoodB = toScreen(-2.0f, -15.0f);
+                const Vec2 hoodC = toScreen(1.0f, 3.0f);
+                const Vec2 hoodD = toScreen(-15.0f, 4.0f);
+                const SDL_Vertex hoodVerts[4] = {
+                    {{hoodA.x, hoodA.y}, SDL_FColor{0.26f, 0.22f, 0.19f, 0.96f}, {0.0f, 0.0f}},
+                    {{hoodB.x, hoodB.y}, SDL_FColor{0.34f, 0.28f, 0.23f, 0.96f}, {1.0f, 0.0f}},
+                    {{hoodC.x, hoodC.y}, SDL_FColor{0.22f, 0.18f, 0.16f, 0.96f}, {1.0f, 1.0f}},
+                    {{hoodD.x, hoodD.y}, SDL_FColor{0.20f, 0.16f, 0.14f, 0.96f}, {0.0f, 1.0f}},
+                };
+                constexpr int hoodIdx[6] = {0, 1, 2, 0, 2, 3};
+                SDL_RenderGeometry(renderer_, nullptr, hoodVerts, 4, hoodIdx, 6);
+
+                drawRotatedQuad(toScreen(2.0f, -2.0f),
+                                15.0f * s,
+                                2.2f * s,
+                                decal.angleDegrees - 8.0f,
+                                SDL_FColor{0.22f, 0.24f, 0.28f, 1.0f},
+                                SDL_FColor{0.22f, 0.24f, 0.28f, 1.0f});
+                drawRotatedQuad(toScreen(15.0f, -8.0f),
+                                9.0f * s,
+                                1.8f * s,
+                                decal.angleDegrees - 40.0f,
+                                SDL_FColor{0.26f, 0.28f, 0.32f, 1.0f},
+                                SDL_FColor{0.26f, 0.28f, 0.32f, 1.0f});
+
+                const auto drawWheel = [&](Vec2 wc, float radius, float twist) {
+                    const float wheelR[8] = {radius, radius, radius, radius,
+                                             radius, radius, radius, radius};
+                    drawPolygonFan(wc,
+                                   wheelR,
+                                   8,
+                                   twist,
+                                   0.78f,
+                                   SDL_FColor{0.10f, 0.11f, 0.13f, 0.95f},
+                                   SDL_FColor{0.16f, 0.17f, 0.20f, 0.98f});
+                    SDL_SetRenderDrawColor(renderer_, 115, 120, 128, 220);
+                    SDL_RenderLine(renderer_, wc.x - radius * 0.7f, wc.y, wc.x + radius * 0.7f, wc.y);
+                    SDL_RenderLine(renderer_, wc.x, wc.y - radius * 0.55f, wc.x, wc.y + radius * 0.55f);
+                };
+                drawWheel(toScreen(-11.0f, 10.0f), 7.5f * s, 0.2f);
+                drawWheel(toScreen(10.0f, 8.0f), 7.0f * s, -0.35f);
+                break;
+            }
+
+            case DecalKind::CreepyTeddy: {
+                const float cs = std::cos(rotRad);
+                const float sn = std::sin(rotRad);
+                const auto toScreen = [&](float lx, float ly) -> Vec2 {
+                    return Vec2{
+                        screenPos.x + (lx * cs - ly * sn) * s,
+                        screenPos.y + (lx * sn + ly * cs) * s,
+                    };
+                };
+
+                float stainR[6] = {10.0f * s, 8.5f * s, 11.0f * s, 7.5f * s, 9.5f * s, 8.0f * s};
+                drawPolygonFan(toScreen(5.0f, -6.0f),
+                               stainR,
+                               6,
+                               rotRad,
+                               0.80f,
+                               SDL_FColor{0.38f, 0.04f, 0.06f, 0.85f},
+                               SDL_FColor{0.25f, 0.03f, 0.04f, 0.72f});
+
+                drawRotatedQuad(toScreen(-8.0f, 2.0f),
+                                5.5f * s,
+                                3.0f * s,
+                                decal.angleDegrees - 25.0f,
+                                SDL_FColor{0.36f, 0.25f, 0.16f, 1.0f},
+                                SDL_FColor{0.32f, 0.22f, 0.14f, 1.0f});
+                drawRotatedQuad(toScreen(8.0f, 2.0f),
+                                5.5f * s,
+                                3.0f * s,
+                                decal.angleDegrees + 22.0f,
+                                SDL_FColor{0.36f, 0.25f, 0.16f, 1.0f},
+                                SDL_FColor{0.32f, 0.22f, 0.14f, 1.0f});
+                drawRotatedQuad(toScreen(-5.5f, 10.5f),
+                                4.5f * s,
+                                3.2f * s,
+                                decal.angleDegrees + 60.0f,
+                                SDL_FColor{0.34f, 0.23f, 0.15f, 1.0f},
+                                SDL_FColor{0.30f, 0.20f, 0.13f, 1.0f});
+                drawRotatedQuad(toScreen(5.5f, 10.5f),
+                                4.5f * s,
+                                3.2f * s,
+                                decal.angleDegrees - 58.0f,
+                                SDL_FColor{0.34f, 0.23f, 0.15f, 1.0f},
+                                SDL_FColor{0.30f, 0.20f, 0.13f, 1.0f});
+
+                drawRotatedQuad(toScreen(0.0f, 3.5f),
+                                7.0f * s,
+                                7.0f * s,
+                                decal.angleDegrees,
+                                SDL_FColor{0.42f, 0.30f, 0.19f, 1.0f},
+                                SDL_FColor{0.36f, 0.25f, 0.16f, 1.0f});
+
+                const float earR[6] = {3.6f * s, 3.6f * s, 3.6f * s, 3.6f * s, 3.6f * s, 3.6f * s};
+                drawPolygonFan(toScreen(-6.0f, -11.0f),
+                               earR,
+                               6,
+                               rotRad,
+                               1.0f,
+                               SDL_FColor{0.36f, 0.25f, 0.16f, 1.0f},
+                               SDL_FColor{0.32f, 0.22f, 0.14f, 1.0f});
+                drawPolygonFan(toScreen(6.0f, -11.0f),
+                               earR,
+                               6,
+                               rotRad,
+                               1.0f,
+                               SDL_FColor{0.36f, 0.25f, 0.16f, 1.0f},
+                               SDL_FColor{0.32f, 0.22f, 0.14f, 1.0f});
+
+                const float headR[8] = {8.0f * s, 8.0f * s, 8.0f * s, 8.0f * s,
+                                        8.0f * s, 8.0f * s, 8.0f * s, 8.0f * s};
+                drawPolygonFan(toScreen(0.0f, -6.0f),
+                               headR,
+                               8,
+                               rotRad,
+                               0.92f,
+                               SDL_FColor{0.46f, 0.33f, 0.21f, 1.0f},
+                               SDL_FColor{0.40f, 0.28f, 0.18f, 1.0f});
+
+                const float snoutR[6] = {3.4f * s, 3.2f * s, 3.4f * s, 3.2f * s, 3.4f * s, 3.2f * s};
+                drawPolygonFan(toScreen(0.0f, -4.0f),
+                               snoutR,
+                               6,
+                               rotRad,
+                               0.80f,
+                               SDL_FColor{0.60f, 0.46f, 0.32f, 1.0f},
+                               SDL_FColor{0.55f, 0.41f, 0.28f, 1.0f});
+
+                const Vec2 leftEye = toScreen(-3.0f, -7.8f);
+                const Vec2 rightEye = toScreen(3.0f, -7.8f);
+                const SDL_FRect buttonEye{
+                    leftEye.x - 1.6f * s, leftEye.y - 1.6f * s, 3.2f * s, 3.2f * s};
+                SDL_SetRenderDrawColor(renderer_, 16, 16, 20, 255);
+                SDL_RenderFillRect(renderer_, &buttonEye);
+
+                const SDL_FRect bloodyRing{
+                    rightEye.x - 2.6f * s, rightEye.y - 2.4f * s, 5.2f * s, 5.0f * s};
+                SDL_SetRenderDrawColor(renderer_, 168, 20, 26, 235);
+                SDL_RenderFillRect(renderer_, &bloodyRing);
+                const SDL_FRect hollowSocket{
+                    rightEye.x - 1.5f * s, rightEye.y - 1.5f * s, 3.0f * s, 3.0f * s};
+                SDL_SetRenderDrawColor(renderer_, 26, 5, 7, 255);
+                SDL_RenderFillRect(renderer_, &hollowSocket);
+                break;
+            }
+
+            case DecalKind::ScatteredPapers: {
+                struct SheetSpec {
+                    float dx;
+                    float dy;
+                    float ang;
+                    float shade;
+                };
+                const SheetSpec sheets[3] = {
+                    {-8.0f, -4.0f, decal.angleDegrees - 22.0f, 0.72f},
+                    {6.0f, 5.0f, decal.angleDegrees + 18.0f, 0.78f},
+                    {1.0f, -1.0f, decal.angleDegrees + 5.0f, 0.84f},
+                };
+                for (int i = 0; i < 3; ++i) {
+                    const Vec2 sc{screenPos.x + sheets[i].dx * s,
+                                  screenPos.y + sheets[i].dy * s};
+                    const float sh = sheets[i].shade;
+                    drawRotatedQuad(sc,
+                                    7.5f * s,
+                                    9.5f * s,
+                                    sheets[i].ang,
+                                    SDL_FColor{sh, sh - 0.02f, sh - 0.06f, 0.88f},
+                                    SDL_FColor{sh - 0.06f, sh - 0.08f, sh - 0.12f, 0.86f});
+                    SDL_SetRenderDrawColor(renderer_, 58, 60, 68, 165);
+                    SDL_RenderLine(renderer_, sc.x - 4.0f * s, sc.y - 3.0f * s, sc.x + 4.0f * s, sc.y - 3.0f * s);
+                    SDL_RenderLine(renderer_, sc.x - 4.0f * s, sc.y + 1.0f * s, sc.x + 3.0f * s, sc.y + 1.0f * s);
+                    if (i == 2) {
+                        const SDL_FRect stain{sc.x + 1.5f * s, sc.y + 2.5f * s, 5.0f * s, 4.5f * s};
+                        SDL_SetRenderDrawColor(renderer_, 118, 16, 22, 195);
+                        SDL_RenderFillRect(renderer_, &stain);
+                    }
+                }
+                break;
+            }
+
+            case DecalKind::BrokenGlass: {
+                struct ShardSpec {
+                    float ox;
+                    float oy;
+                    float size;
+                    float ang;
+                };
+                const ShardSpec shards[6] = {
+                    {-10.0f, -6.0f, 8.5f, 0.3f},
+                    {4.0f, -9.0f, 7.0f, 1.4f},
+                    {11.0f, 2.0f, 9.5f, 2.2f},
+                    {-4.0f, 8.0f, 8.0f, 3.8f},
+                    {2.0f, 1.0f, 6.5f, 0.9f},
+                    {-13.0f, 5.0f, 6.0f, 5.1f},
+                };
+                for (const auto& sh : shards) {
+                    const float a = rotRad + sh.ang;
+                    const Vec2 p0{screenPos.x + sh.ox * s + std::cos(a) * sh.size * s,
+                                  screenPos.y + sh.oy * s + std::sin(a) * sh.size * s};
+                    const Vec2 p1{
+                        screenPos.x + sh.ox * s + std::cos(a + 2.2f) * sh.size * 0.55f * s,
+                        screenPos.y + sh.oy * s + std::sin(a + 2.2f) * sh.size * 0.55f * s};
+                    const Vec2 p2{
+                        screenPos.x + sh.ox * s + std::cos(a - 2.4f) * sh.size * 0.45f * s,
+                        screenPos.y + sh.oy * s + std::sin(a - 2.4f) * sh.size * 0.45f * s};
+
+                    const SDL_Vertex tri[3] = {
+                        {{p0.x, p0.y}, SDL_FColor{0.82f, 0.94f, 0.98f, 0.72f}, {0.0f, 0.0f}},
+                        {{p1.x, p1.y}, SDL_FColor{0.62f, 0.80f, 0.88f, 0.48f}, {1.0f, 0.0f}},
+                        {{p2.x, p2.y}, SDL_FColor{0.52f, 0.72f, 0.82f, 0.45f}, {0.0f, 1.0f}},
+                    };
+                    constexpr int idx[3] = {0, 1, 2};
+                    SDL_RenderGeometry(renderer_, nullptr, tri, 3, idx, 3);
+                    SDL_SetRenderDrawColor(renderer_, 225, 245, 255, 175);
+                    SDL_RenderLine(renderer_, p0.x, p0.y, p1.x, p1.y);
+                }
+                break;
+            }
+
+            case DecalKind::WallBlood:
+                break;
         }
     }
 }
@@ -504,10 +964,11 @@ void Renderer25D::renderClosedDoorBlock(const WorldDoor& door,
         tileSize,
         wallHeight,
     };
-    drawTextureOrRect(
+    drawTextureTintedOrRect(
         assets,
         "tile_door",
         frontRect,
+        ColorRGBA{175, 175, 185, 255},
         codeLocked ? ColorRGBA{72, 68, 56, 255} : ColorRGBA{84, 52, 48, 255});
 
     // 2.5D heavy security door top cap
@@ -517,10 +978,11 @@ void Renderer25D::renderClosedDoorBlock(const WorldDoor& door,
         tileSize,
         tileSize,
     };
-    drawTextureOrRect(
+    drawTextureTintedOrRect(
         assets,
         "tile_door",
         roofRect,
+        ColorRGBA{235, 235, 242, 255},
         codeLocked ? ColorRGBA{102, 96, 78, 255} : ColorRGBA{118, 74, 66, 255});
 
     if (assets.getTexture("tile_door") == nullptr) {
@@ -528,21 +990,22 @@ void Renderer25D::renderClosedDoorBlock(const WorldDoor& door,
         SDL_SetRenderDrawColor(renderer_, 34, 36, 42, 255);
         SDL_RenderRect(renderer_, &roofRect);
         SDL_RenderRect(renderer_, &frontRect);
-
-        // Lock indicator bar across the door
-        const SDL_FRect lockBar{
-            frontRect.x + 12.0f,
-            frontRect.y + 18.0f,
-            frontRect.w - 24.0f,
-            8.0f,
-        };
-        if (codeLocked) {
-            SDL_SetRenderDrawColor(renderer_, 238, 186, 62, 255);
-        } else {
-            SDL_SetRenderDrawColor(renderer_, 224, 58, 64, 255);
-        }
-        SDL_RenderFillRect(renderer_, &lockBar);
     }
+
+    // Lock indicator bar across the door (rendered over both texture & fallback)
+    const SDL_FRect lockBar{
+        frontRect.x + 12.0f,
+        frontRect.y + 18.0f,
+        frontRect.w - 24.0f,
+        8.0f,
+    };
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+    if (codeLocked) {
+        SDL_SetRenderDrawColor(renderer_, 238, 186, 62, 255);
+    } else {
+        SDL_SetRenderDrawColor(renderer_, 224, 58, 64, 255);
+    }
+    SDL_RenderFillRect(renderer_, &lockBar);
 }
 
 void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
@@ -636,6 +1099,61 @@ void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
             SDL_SetRenderDrawColor(renderer_, 238, 178, 52, 255);
         }
         SDL_RenderFillRect(renderer_, &led);
+    } else if (prop.kind == InteractiveKind::AlarmTerminal) {
+        const SDL_FRect fullRect{screenPos.x - 14.0f, screenPos.y - 38.0f, 28.0f, 44.0f};
+        if (const Texture* tex = assets.getTexture("obj_alarm");
+            tex != nullptr && tex->valid()) {
+            tex->render(renderer_, fullRect);
+            return;
+        }
+
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        const SDL_FRect pedestal{screenPos.x - 7.0f, screenPos.y - 16.0f, 14.0f, 22.0f};
+        SDL_SetRenderDrawColor(renderer_, 48, 44, 52, 255);
+        SDL_RenderFillRect(renderer_, &pedestal);
+
+        const SDL_FRect box{screenPos.x - 14.0f, screenPos.y - 34.0f, 28.0f, 22.0f};
+        SDL_SetRenderDrawColor(renderer_, 84, 38, 44, 255);
+        SDL_RenderFillRect(renderer_, &box);
+        SDL_SetRenderDrawColor(renderer_, 28, 22, 26, 255);
+        SDL_RenderRect(renderer_, &box);
+
+        const SDL_FRect beacon{screenPos.x - 6.0f, screenPos.y - 42.0f, 12.0f, 8.0f};
+        if (prop.used) {
+            SDL_SetRenderDrawColor(renderer_, 250, 48, 56, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 230, 165, 45, 255);
+        }
+        SDL_RenderFillRect(renderer_, &beacon);
+    } else if (prop.kind == InteractiveKind::ExitDoor) {
+        const SDL_FRect shadow{screenPos.x - 30.0f, screenPos.y - 6.0f, 60.0f, 18.0f};
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer_, 4, 8, 6, 150);
+        SDL_RenderFillRect(renderer_, &shadow);
+
+        const SDL_FRect fullRect{screenPos.x - 28.0f, screenPos.y - 48.0f, 56.0f, 56.0f};
+        if (const Texture* tex = assets.getTexture("obj_exit_door");
+            tex != nullptr && tex->valid()) {
+            tex->render(renderer_, fullRect);
+            return;
+        }
+
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        const SDL_FRect frame{screenPos.x - 28.0f, screenPos.y - 48.0f, 56.0f, 56.0f};
+        SDL_SetRenderDrawColor(renderer_, 48, 64, 58, 255);
+        SDL_RenderFillRect(renderer_, &frame);
+
+        const SDL_FRect innerDoor{screenPos.x - 22.0f, screenPos.y - 38.0f, 44.0f, 42.0f};
+        SDL_SetRenderDrawColor(renderer_, 66, 86, 78, 255);
+        SDL_RenderFillRect(renderer_, &innerDoor);
+
+        SDL_SetRenderDrawColor(renderer_, 24, 34, 30, 255);
+        SDL_RenderLine(
+            renderer_, screenPos.x, screenPos.y - 38.0f, screenPos.x, screenPos.y + 4.0f);
+
+        const SDL_FRect exitStrip{screenPos.x - 20.0f, screenPos.y - 45.0f, 40.0f, 6.0f};
+        SDL_SetRenderDrawColor(renderer_, 58, 224, 118, 255);
+        SDL_RenderFillRect(renderer_, &exitStrip);
     }
 }
 
@@ -652,6 +1170,11 @@ void Renderer25D::renderWallBlock(const Room& room,
     });
     const float groundBottomY = groundTopLeft.y + tileSize;
 
+    const std::uint32_t wallHash =
+        static_cast<std::uint32_t>(tx * 73856093) ^
+        static_cast<std::uint32_t>(ty * 19349663);
+    const std::uint8_t var = static_cast<std::uint8_t>(wallHash % 22u);
+
     if (!room.isWallTile(tx, ty + 1)) {
         const SDL_FRect frontRect{
             groundTopLeft.x,
@@ -660,32 +1183,46 @@ void Renderer25D::renderWallBlock(const Room& room,
             wallHeight,
         };
 
-        drawTextureOrRect(assets, "tile_wall_front", frontRect, ColorRGBA{64, 71, 88, 255});
+        const ColorRGBA frontTint{
+            static_cast<std::uint8_t>(154u + var),
+            static_cast<std::uint8_t>(158u + var),
+            static_cast<std::uint8_t>(172u + var),
+            255,
+        };
+        drawTextureTintedOrRect(
+            assets, "tile_wall_front", frontRect, frontTint, ColorRGBA{64, 71, 88, 255});
 
-        if (assets.getTexture("tile_wall_front") == nullptr) {
-            const SDL_FColor topShade{0.31f, 0.35f, 0.43f, 1.0f};
-            const SDL_FColor bottomShade{0.16f, 0.18f, 0.24f, 1.0f};
-            const SDL_Vertex quadVerts[4] = {
-                {{frontRect.x, frontRect.y}, topShade, {0.0f, 0.0f}},
-                {{frontRect.x + frontRect.w, frontRect.y}, topShade, {1.0f, 0.0f}},
-                {{frontRect.x + frontRect.w, frontRect.y + frontRect.h},
-                 bottomShade,
-                 {1.0f, 1.0f}},
-                {{frontRect.x, frontRect.y + frontRect.h}, bottomShade, {0.0f, 1.0f}},
-            };
-            constexpr int quadIndices[6] = {0, 1, 2, 0, 2, 3};
-            SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-            SDL_RenderGeometry(renderer_, nullptr, quadVerts, 4, quadIndices, 6);
+        const bool hasFrontTex = (assets.getTexture("tile_wall_front") != nullptr);
+        const SDL_FColor topShade =
+            hasFrontTex ? SDL_FColor{0.0f, 0.0f, 0.0f, 0.06f}
+                        : SDL_FColor{0.31f, 0.35f, 0.43f, 1.0f};
+        const SDL_FColor bottomShade =
+            hasFrontTex ? SDL_FColor{0.02f, 0.02f, 0.05f, 0.45f}
+                        : SDL_FColor{0.16f, 0.18f, 0.24f, 1.0f};
+        const SDL_Vertex quadVerts[4] = {
+            {{frontRect.x, frontRect.y}, topShade, {0.0f, 0.0f}},
+            {{frontRect.x + frontRect.w, frontRect.y}, topShade, {1.0f, 0.0f}},
+            {{frontRect.x + frontRect.w, frontRect.y + frontRect.h},
+             bottomShade,
+             {1.0f, 1.0f}},
+            {{frontRect.x, frontRect.y + frontRect.h}, bottomShade, {0.0f, 1.0f}},
+        };
+        constexpr int quadIndices[6] = {0, 1, 2, 0, 2, 3};
+        SDL_SetRenderDrawBlendMode(
+            renderer_, hasFrontTex ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+        SDL_RenderGeometry(renderer_, nullptr, quadVerts, 4, quadIndices, 6);
 
-            const SDL_FRect baseboard{
-                frontRect.x,
-                frontRect.y + frontRect.h - 6.0f,
-                frontRect.w,
-                6.0f,
-            };
-            SDL_SetRenderDrawColor(renderer_, 28, 31, 40, 255);
-            SDL_RenderFillRect(renderer_, &baseboard);
-        }
+        const SDL_FRect baseboard{
+            frontRect.x,
+            frontRect.y + frontRect.h - 5.0f,
+            frontRect.w,
+            5.0f,
+        };
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer_, 16, 18, 26, hasFrontTex ? 155 : 255);
+        SDL_RenderFillRect(renderer_, &baseboard);
+
+        renderWallFrontDetails(room, assets, tx, ty, frontRect);
     }
 
     const SDL_FRect roofRect{
@@ -694,103 +1231,249 @@ void Renderer25D::renderWallBlock(const Room& room,
         tileSize,
         tileSize,
     };
-    drawTextureOrRect(assets, "tile_wall_top", roofRect, ColorRGBA{98, 108, 130, 255});
+    const ColorRGBA topTint{
+        static_cast<std::uint8_t>(224u + var),
+        static_cast<std::uint8_t>(228u + var),
+        static_cast<std::uint8_t>(233u + var),
+        255,
+    };
+    drawTextureTintedOrRect(
+        assets, "tile_wall_top", roofRect, topTint, ColorRGBA{98, 108, 130, 255});
 
-    if (assets.getTexture("tile_wall_top") == nullptr) {
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColor(renderer_, 132, 144, 170, 255);
-        if (!room.isWallTile(tx, ty - 1)) {
-            const SDL_FRect northLip{roofRect.x, roofRect.y, roofRect.w, 3.0f};
-            SDL_RenderFillRect(renderer_, &northLip);
-        }
-        if (!room.isWallTile(tx, ty + 1)) {
-            const SDL_FRect southLip{
-                roofRect.x,
-                roofRect.y + roofRect.h - 3.0f,
-                roofRect.w,
-                3.0f,
+    const bool hasTopTex = (assets.getTexture("tile_wall_top") != nullptr);
+    SDL_SetRenderDrawBlendMode(
+        renderer_, hasTopTex ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer_, 150, 165, 195, hasTopTex ? 64 : 255);
+    if (!room.isWallTile(tx, ty - 1)) {
+        const SDL_FRect northLip{roofRect.x, roofRect.y, roofRect.w, 3.0f};
+        SDL_RenderFillRect(renderer_, &northLip);
+    }
+    if (!room.isWallTile(tx, ty + 1)) {
+        const SDL_FRect southLip{
+            roofRect.x,
+            roofRect.y + roofRect.h - 3.0f,
+            roofRect.w,
+            3.0f,
+        };
+        SDL_RenderFillRect(renderer_, &southLip);
+    }
+    SDL_SetRenderDrawColor(renderer_, 24, 28, 38, hasTopTex ? 85 : 255);
+    if (!room.isWallTile(tx - 1, ty)) {
+        const SDL_FRect westLip{roofRect.x, roofRect.y, 2.0f, roofRect.h};
+        SDL_RenderFillRect(renderer_, &westLip);
+    }
+    if (!room.isWallTile(tx + 1, ty)) {
+        const SDL_FRect eastLip{
+            roofRect.x + roofRect.w - 2.0f,
+            roofRect.y,
+            2.0f,
+            roofRect.h,
+        };
+        SDL_RenderFillRect(renderer_, &eastLip);
+    }
+}
+
+void Renderer25D::renderWallFrontDetails(const Room& room,
+                                         const AssetManager& assets,
+                                         int tx,
+                                         int ty,
+                                         const SDL_FRect& frontRect) {
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+
+    // Keep Safe Room #1 (zone_safe_01) relatively clean
+    const RoomZone* southZone = room.findZoneAt(room.tileCenterWorld(tx, ty + 1));
+    const bool inFirstSafeRoom =
+        (southZone != nullptr && southZone->id == "zone_safe_01") ||
+        (tx >= 2 && tx <= 13 && ty >= 0 && ty <= 9);
+    if (!inFirstSafeRoom) {
+        const int h = ((tx * 37 + ty * 17) & 0x7FFFFFFF);
+        if ((h % 11) < 5) {
+            const float xOff = 10.0f + static_cast<float>((h * 13) % 40);
+            const float streakH = 14.0f + static_cast<float>((h * 7) % 20);
+            const SDL_FRect dampStreak{frontRect.x + xOff, frontRect.y + 2.0f, 3.0f, streakH};
+            SDL_SetRenderDrawColor(renderer_, 16, 24, 20, 130);
+            SDL_RenderFillRect(renderer_, &dampStreak);
+
+            SDL_SetRenderDrawColor(renderer_, 12, 14, 18, 165);
+            SDL_RenderLine(renderer_,
+                           frontRect.x + xOff + 1.0f,
+                           frontRect.y + 1.0f,
+                           frontRect.x + xOff - 2.0f,
+                           frontRect.y + streakH * 0.55f);
+            SDL_RenderLine(renderer_,
+                           frontRect.x + xOff - 2.0f,
+                           frontRect.y + streakH * 0.55f,
+                           frontRect.x + xOff + 2.0f,
+                           frontRect.y + streakH);
+
+            const float cornerX = ((h % 2) == 0) ? (frontRect.x + 2.0f)
+                                                 : (frontRect.x + frontRect.w - 28.0f);
+            const SDL_FRect mossBase{
+                cornerX,
+                frontRect.y + frontRect.h - 11.0f,
+                24.0f,
+                11.0f,
             };
-            SDL_RenderFillRect(renderer_, &southLip);
-        }
-        SDL_SetRenderDrawColor(renderer_, 76, 84, 102, 255);
-        if (!room.isWallTile(tx - 1, ty)) {
-            const SDL_FRect westLip{roofRect.x, roofRect.y, 2.0f, roofRect.h};
-            SDL_RenderFillRect(renderer_, &westLip);
-        }
-        if (!room.isWallTile(tx + 1, ty)) {
-            const SDL_FRect eastLip{
-                roofRect.x + roofRect.w - 2.0f,
-                roofRect.y,
-                2.0f,
-                roofRect.h,
+            SDL_SetRenderDrawColor(renderer_, 26, 62, 30, 175);
+            SDL_RenderFillRect(renderer_, &mossBase);
+
+            const SDL_FRect mossLobeA{
+                cornerX + 4.0f,
+                frontRect.y + frontRect.h - 17.0f,
+                13.0f,
+                8.0f,
             };
-            SDL_RenderFillRect(renderer_, &eastLip);
+            SDL_SetRenderDrawColor(renderer_, 34, 76, 36, 165);
+            SDL_RenderFillRect(renderer_, &mossLobeA);
+
+            const SDL_FRect mossLobeB{
+                cornerX + 12.0f,
+                frontRect.y + frontRect.h - 14.0f,
+                10.0f,
+                6.0f,
+            };
+            SDL_SetRenderDrawColor(renderer_, 22, 52, 26, 170);
+            SDL_RenderFillRect(renderer_, &mossLobeB);
         }
+    }
+
+    for (const auto& decal : room.decals()) {
+        if (decal.kind != DecalKind::WallBlood || decal.tileX != tx || decal.tileY != ty) {
+            continue;
+        }
+
+        if (const Texture* tex = assets.getTexture("prop_wall_blood");
+            tex != nullptr && tex->valid()) {
+            const SDL_FRect dst{
+                frontRect.x + (frontRect.w - 40.0f) * 0.5f,
+                frontRect.y + 6.0f,
+                40.0f,
+                frontRect.h - 8.0f,
+            };
+            tex->render(renderer_, dst);
+            continue;
+        }
+
+        const float cx = frontRect.x + frontRect.w * 0.5f;
+        const float cy = frontRect.y + frontRect.h * 0.42f;
+        const SDL_FRect palmSmear{cx - 8.0f, cy - 3.0f, 15.0f, 12.0f};
+        SDL_SetRenderDrawColor(renderer_, 118, 14, 20, 215);
+        SDL_RenderFillRect(renderer_, &palmSmear);
+
+        for (int f = 0; f < 4; ++f) {
+            const float fx = cx - 7.0f + static_cast<float>(f) * 4.2f;
+            const SDL_FRect fingerStreak{
+                fx,
+                cy - 10.0f + static_cast<float>(f % 2) * 2.0f,
+                2.4f,
+                14.0f + static_cast<float>(f == 1 ? 8 : 3),
+            };
+            SDL_SetRenderDrawColor(renderer_, 136, 18, 24, 205);
+            SDL_RenderFillRect(renderer_, &fingerStreak);
+        }
+
+        const SDL_FRect dripA{cx - 4.0f, cy + 8.0f, 2.5f, 15.0f};
+        const SDL_FRect dripB{cx + 3.0f, cy + 6.0f, 2.0f, 18.0f};
+        SDL_SetRenderDrawColor(renderer_, 78, 8, 12, 220);
+        SDL_RenderFillRect(renderer_, &dripA);
+        SDL_RenderFillRect(renderer_, &dripB);
     }
 }
 
 void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
     const Vec2 feetScreen = worldToScreen(enemy.position());
+    const float visW = enemy.visualWidth();
+    const float visH = enemy.visualHeight();
+    const bool boss = enemy.isBoss();
 
     const SDL_FRect shadowRect{
-        feetScreen.x - 16.0f,
+        feetScreen.x - visW * 0.48f,
         feetScreen.y - 5.0f,
-        32.0f,
-        11.0f,
+        visW * 0.96f,
+        12.0f,
     };
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 5, 6, 10, 155);
+    SDL_SetRenderDrawColor(renderer_, 5, 6, 10, 165);
     SDL_RenderFillRect(renderer_, &shadowRect);
 
     const SDL_FRect spriteRect{
-        feetScreen.x - Enemy::kVisualWidth * 0.5f,
-        feetScreen.y - Enemy::kVisualHeight + 4.0f,
-        Enemy::kVisualWidth,
-        Enemy::kVisualHeight,
+        feetScreen.x - visW * 0.5f,
+        feetScreen.y - visH + 4.0f,
+        visW,
+        visH,
     };
 
+    const bool flash = enemy.hitFlashRatio() > 0.15f;
     if (const Texture* tex = assets.getTexture(enemy.textureKey());
         tex != nullptr && tex->valid()) {
+        if (flash) {
+            tex->setColorMod(255, 125, 125);
+        }
         tex->render(renderer_, spriteRect);
+        tex->setColorMod(255, 255, 255);
     } else {
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
 
-        const bool flash = enemy.hitFlashRatio() > 0.15f;
+        const float scaleX = visW / Enemy::kVisualWidth;
+        const float scaleY = visH / Enemy::kVisualHeight;
+
         const SDL_FRect legs{
-            feetScreen.x - 11.0f,
-            feetScreen.y - 14.0f,
-            22.0f,
-            16.0f,
+            feetScreen.x - 11.0f * scaleX,
+            feetScreen.y - 14.0f * scaleY,
+            22.0f * scaleX,
+            16.0f * scaleY,
         };
         SDL_SetRenderDrawColor(
-            renderer_, flash ? 235 : 52, flash ? 210 : 38, flash ? 210 : 44, 255);
+            renderer_, flash ? 235 : (boss ? 42 : 52), flash ? 210 : (boss ? 22 : 38),
+            flash ? 210 : (boss ? 30 : 44), 255);
         SDL_RenderFillRect(renderer_, &legs);
 
         const SDL_FRect hunchTorso{
-            feetScreen.x - 15.0f,
-            feetScreen.y - 36.0f,
-            30.0f,
-            24.0f,
+            feetScreen.x - 15.0f * scaleX,
+            feetScreen.y - 36.0f * scaleY,
+            30.0f * scaleX,
+            24.0f * scaleY,
         };
         SDL_SetRenderDrawColor(
-            renderer_, flash ? 250 : 108, flash ? 225 : 52, flash ? 225 : 58, 255);
+            renderer_, flash ? 250 : (boss ? 132 : 108), flash ? 225 : (boss ? 34 : 52),
+            flash ? 225 : (boss ? 42 : 58), 255);
         SDL_RenderFillRect(renderer_, &hunchTorso);
 
         const SDL_FRect head{
-            feetScreen.x - 10.0f,
-            feetScreen.y - 47.0f,
-            20.0f,
-            13.0f,
+            feetScreen.x - 10.0f * scaleX,
+            feetScreen.y - 47.0f * scaleY,
+            20.0f * scaleX,
+            13.0f * scaleY,
         };
         SDL_SetRenderDrawColor(
-            renderer_, flash ? 255 : 146, flash ? 240 : 124, flash ? 240 : 118, 255);
+            renderer_, flash ? 255 : (boss ? 168 : 146), flash ? 240 : (boss ? 112 : 124),
+            flash ? 240 : (boss ? 108 : 118), 255);
         SDL_RenderFillRect(renderer_, &head);
 
-        const SDL_FRect leftEye{feetScreen.x - 6.0f, feetScreen.y - 42.0f, 4.0f, 4.0f};
-        const SDL_FRect rightEye{feetScreen.x + 2.0f, feetScreen.y - 42.0f, 4.0f, 4.0f};
-        SDL_SetRenderDrawColor(renderer_, 245, 50, 55, 255);
+        const SDL_FRect leftEye{
+            feetScreen.x - 6.0f * scaleX, feetScreen.y - 42.0f * scaleY, 4.0f * scaleX, 4.0f};
+        const SDL_FRect rightEye{
+            feetScreen.x + 2.0f * scaleX, feetScreen.y - 42.0f * scaleY, 4.0f * scaleX, 4.0f};
+        if (boss) {
+            SDL_SetRenderDrawColor(renderer_, 255, 130, 35, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 245, 50, 55, 255);
+        }
         SDL_RenderFillRect(renderer_, &leftEye);
         SDL_RenderFillRect(renderer_, &rightEye);
+    }
+
+    if (boss && enemy.health() < enemy.maxHealth() - 0.1f) {
+        const float ratio = std::clamp(enemy.health() / std::max(1.0f, enemy.maxHealth()), 0.0f, 1.0f);
+        const float barW = 46.0f;
+        const SDL_FRect barBg{feetScreen.x - barW * 0.5f, feetScreen.y - visH - 10.0f, barW, 6.0f};
+        const SDL_FRect barFg{
+            barBg.x + 1.0f, barBg.y + 1.0f, (barW - 2.0f) * ratio, 4.0f};
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(renderer_, 16, 12, 16, 255);
+        SDL_RenderFillRect(renderer_, &barBg);
+        SDL_SetRenderDrawColor(renderer_, 224, 48, 56, 255);
+        SDL_RenderFillRect(renderer_, &barFg);
     }
 }
 

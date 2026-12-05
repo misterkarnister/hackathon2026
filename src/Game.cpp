@@ -68,6 +68,18 @@ bool Game::init(const char* title, int width, int height) {
 
     assets_.loadAll();
 
+    audio_.init();
+    audio_.loadSound("ambient", assets_.resolvePathUtf8("audio/ambient.wav"));
+    audio_.loadSound("step", assets_.resolvePathUtf8("audio/step.wav"));
+    audio_.loadSound("melee", assets_.resolvePathUtf8("audio/melee.wav"));
+    audio_.loadSound("pistol", assets_.resolvePathUtf8("audio/pistol.wav"));
+    audio_.loadSound("door", assets_.resolvePathUtf8("audio/door.wav"));
+    audio_.loadSound("hex", assets_.resolvePathUtf8("audio/hex.wav"));
+    audio_.loadSound("alarm", assets_.resolvePathUtf8("audio/alarm.wav"));
+    audio_.loadSound("keypad", assets_.resolvePathUtf8("audio/keypad.wav"));
+    audio_.loadSound("hurt", assets_.resolvePathUtf8("audio/hurt.wav"));
+    audio_.playAmbient("ambient", 0.35f);
+
     if (!renderer25d_.init(renderer_)) {
         shutdown();
         return false;
@@ -115,6 +127,7 @@ void Game::restartRun() {
     sixthSensePulses_.clear();
     activeWorldPrompt_.reset();
     transientPromptTimer_ = 0.0f;
+    stepSoundTimer_ = 0.0f;
     lastSelectedSlot_ = 0;
 
     loadWorldMap();
@@ -140,6 +153,7 @@ void Game::shutdown() {
     noiseRings_.clear();
     sixthSensePulses_.clear();
     renderer25d_.shutdown();
+    audio_.shutdown();
     assets_.shutdown();
 
     if (renderer_ != nullptr) {
@@ -180,7 +194,22 @@ void Game::handleEvent(const SDL_Event& event) {
     }
 
     if (ui_.isBlockingGameplay()) {
-        ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_);
+        ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_, audio_);
+        Vec2 alarmWavePos{};
+        if (ui_.consumeAlarmActivatedWave(alarmWavePos)) {
+            noiseRings_.push_back(NoiseRingVfx{alarmWavePos, 920.0f, 1.15f, 1.15f});
+            transientPromptText_ = "[SYRENA URUCHOMIONA!]";
+            transientPromptPos_ = alarmWavePos;
+            transientPromptTimer_ = 2.2f;
+        }
+        if (ui_.consumeQuitRequest()) {
+            running_ = false;
+            return;
+        }
+        if (ui_.consumeRestartRequest()) {
+            restartRun();
+            return;
+        }
         return;
     }
 
@@ -261,6 +290,7 @@ void Game::handleInteractKey() {
         if (door->lockType == DoorLockType::Key) {
             if (player_.inventory().hasKey(door->requiredKeyId)) {
                 door->open = true;
+                audio_.playSfx("door", 0.85f);
                 transientPromptText_ = "[Drzwi otwarte]";
                 transientPromptPos_ = doorWorld;
                 transientPromptTimer_ = 1.4f;
@@ -285,6 +315,7 @@ void Game::handleInteractKey() {
         prop != nullptr) {
         switch (prop->kind) {
             case InteractiveKind::Chest:
+                audio_.playSfx("door", 0.75f);
                 ui_.openChestStorage();
                 return;
             case InteractiveKind::HexAltar:
@@ -294,6 +325,14 @@ void Game::handleInteractKey() {
                 return;
             case InteractiveKind::Keypad:
                 ui_.openKeypadPuzzle(prop);
+                return;
+            case InteractiveKind::AlarmTerminal:
+                if (!prop->used && !worldMap_.alarmTriggered()) {
+                    ui_.openAlarmChoice(prop);
+                }
+                return;
+            case InteractiveKind::ExitDoor:
+                ui_.openEndingScreen();
                 return;
         }
     }
@@ -348,6 +387,7 @@ void Game::performPrimaryAttack() {
 
 void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
+    audio_.playSfx("melee", 0.85f);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
     const Vec2 aimDir = player_.aimDirection();
@@ -418,6 +458,7 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
+    audio_.playSfx("pistol", 0.95f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
     const Vec2 aimDir = player_.aimDirection();
@@ -633,6 +674,13 @@ void Game::updateWorldPrompt() {
                 prop->position,
                 prop->solved ? "[Zamek otwarty]" : "[E] Zamek Szyfrowy",
             };
+        } else if (prop->kind == InteractiveKind::AlarmTerminal) {
+            activeWorldPrompt_ = WorldPrompt{
+                prop->position,
+                prop->used ? "[Syrena aktywna]" : "[E] Terminal Alarmowy",
+            };
+        } else if (prop->kind == InteractiveKind::ExitDoor) {
+            activeWorldPrompt_ = WorldPrompt{prop->position, "[E] Wyjscie Ewakuacyjne"};
         }
         return;
     }
@@ -656,6 +704,7 @@ void Game::updateWorldPrompt() {
 void Game::update(double deltaSeconds) {
     const float dt = static_cast<float>(deltaSeconds);
 
+    audio_.update();
     ui_.updateVisuals(dt);
     updateMousePosition();
 
@@ -667,11 +716,23 @@ void Game::update(double deltaSeconds) {
 
     const bool* keyboardState = SDL_GetKeyboardState(nullptr);
     player_.handleInput(keyboardState);
+    const Vec2 prevPlayerPos = player_.position();
     player_.update(dt, worldMap_);
+
+    if (player_.isAlive() && (player_.position() - prevPlayerPos).lengthSquared() > 0.25f) {
+        stepSoundTimer_ -= dt;
+        if (stepSoundTimer_ <= 0.0f) {
+            audio_.playSfx("step", 0.42f);
+            stepSoundTimer_ = 0.40f;
+        }
+    } else {
+        stepSoundTimer_ = std::min(stepSoundTimer_, 0.08f);
+    }
 
     worldMap_.updateVisitedZones(player_.position());
 
     // Update nearby enemies on the continuous map
+    const float healthBeforeEnemies = player_.senses().health;
     constexpr float kEnemyActiveRadiusSq = 1350.0f * 1350.0f;
     for (auto& enemyPtr : worldMap_.enemies()) {
         if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
@@ -681,6 +742,9 @@ void Game::update(double deltaSeconds) {
             kEnemyActiveRadiusSq) {
             enemyPtr->update(dt, player_, worldMap_);
         }
+    }
+    if (player_.senses().health < healthBeforeEnemies - 0.01f) {
+        audio_.playSfx("hurt", 0.90f);
     }
 
     updateSixthSense(dt);
