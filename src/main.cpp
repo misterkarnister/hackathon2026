@@ -4,8 +4,8 @@
 
 int main(int, char**) {
     hackathon::Game game;
-    if (!game.init("hackathon2026", 1280, 720)) {
-        std::fprintf(stderr, "Failed to initialize hackathon2026\n");
+    if (!game.init("Wszystko ma swoja cene", 1280, 720)) {
+        std::fprintf(stderr, "Failed to initialize game\n");
         return 1;
     }
 

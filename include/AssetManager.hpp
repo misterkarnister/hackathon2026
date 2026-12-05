@@ -24,7 +24,10 @@ public:
 
     bool loadAll();
     bool loadTexture(const std::string& key, const std::string& relativePath);
+    bool loadOptionalTexture(const std::string& key, const std::string& relativePath);
+
     [[nodiscard]] const Texture* getTexture(const std::string& key) const;
+    [[nodiscard]] std::filesystem::path resolvePath(const std::string& relativePath) const;
 
 private:
     std::filesystem::path assetRoot_;
@@ -32,4 +35,4 @@ private:
     std::unordered_map<std::string, std::unique_ptr<Texture>> textures_;
 };
 
-}
+} // namespace hackathon
