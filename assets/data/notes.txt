@@ -42,3 +42,31 @@ Oltarze rozstawione w glebi kompleksu przyjmuja tylko jedna przysiege kazdy - po
 
 Wszystko ma swoja cene: sila odbiera wzrok, pewna reka ciazy w nogach, a przenikliwosc umyslu rodzi falszywe widma w ciemnosci.
 note_end
+
+note_begin note_06
+title Raport z Gornego Archiwum
+Laboratorium Chemiczne na wschodzie zostalo zamkniete po wycieku. Jedyny klucz do jego sluzy lezy w Prosektorium, wsrod rzeczy personelu.
+
+Generatorownia na poludnie od Celi Przebudzenia wciaz pracuje. Drzwi Zbrojowni od tamtej strony maja ten sam szyfr co przejscie przy Holu Przyjec.
+note_end
+
+note_begin note_07
+title Zapiski Laboratoryjne
+Czwarty Oltarz nie ma juz bezpiecznej ofiary. Kto wypije z czaszy Krwawego Szkla, odda czesc ciala, ale zyska oczy zdolne rozcinac mrok.
+
+Nie ufaj pulsom, ktore widzisz bez latarki. Czesc z nich nie nalezy do zadnego czlowieka.
+note_end
+
+note_begin note_08
+title Notatka przy Generatorze
+Agregat podtrzymuje zasilanie tylko w zachodnim skrzydle. Reszta kompleksu gnije w ciemnosci.
+
+Jesli utkniesz przy zamknietych drzwiach Zbrojowni, wroc do Holu Przyjec i wpisz czterocyfrowy kod na terminalu.
+note_end
+
+note_begin note_09
+title Karta Krematorium
+Krematorium bylo ostatnim miejscem, do ktorego personel uciekl, gdy Oddzial Obserwacyjny wymknal sie spod kontroli.
+
+Jesli znajdziesz klucz laboratoryjny, nie wchodz do Laboratorium bez broni.
+note_end

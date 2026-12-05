@@ -10,6 +10,14 @@ class Room;
 
 class Player {
 public:
+    enum class Facing {
+        Down,
+        Up,
+        Left,
+        Right,
+    };
+
+    static constexpr int kWalkFrameCount = 4;
     static constexpr float kColliderWidth = 28.0f;
     static constexpr float kColliderHeight = 18.0f;
     static constexpr float kVisualWidth = 30.0f;
@@ -36,6 +44,9 @@ public:
     [[nodiscard]] float hurtFlashRatio() const;
 
     [[nodiscard]] Vec2 position() const { return position_; }
+    [[nodiscard]] bool isWalking() const { return isWalking_; }
+    [[nodiscard]] Facing facing() const { return facing_; }
+    [[nodiscard]] int walkFrame() const { return walkFrame_; }
     [[nodiscard]] Vec2 flashlightOriginWorld() const;
     [[nodiscard]] Vec2 aimDirection() const;
     [[nodiscard]] float aimAngleRadians() const { return aimAngleRadians_; }
@@ -51,6 +62,8 @@ public:
 
 private:
     [[nodiscard]] static AABB colliderAt(Vec2 feetPos);
+    [[nodiscard]] static Facing facingFromDirection(Vec2 direction);
+    void updateWalkAnimation(float deltaSeconds);
     void applyStepWithSliding(Vec2 step, const Room& room);
 
     Vec2 position_{160.0f, 160.0f};
@@ -60,6 +73,10 @@ private:
     float attackCooldownTimer_ = 0.0f;
     float hurtFlashTimer_ = 0.0f;
     bool meleeWearToggle_ = false;
+    bool isWalking_ = false;
+    Facing facing_ = Facing::Down;
+    int walkFrame_ = 0;
+    float walkAnimTimer_ = 0.0f;
 
     PlayerSenses senses_{};
     PlayerHexBonuses hexBonuses_{};

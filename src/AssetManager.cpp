@@ -67,7 +67,7 @@ bool AssetManager::loadAll() {
         {"tile_wall_top", "textures/tile_wall_top.png"},
         {"tile_wall_front", "textures/tile_wall_front.png"},
         {"tile_door", "textures/tile_door.png"},
-        {"player_idle", "textures/player_idle.png"},
+        {"player_idle", "textures/Klatki_Bohater/przod_1.png"},
         {"light_cone", "textures/light_cone.png"},
         {"enemy_common", "textures/enemy_common.png"},
         {"enemy_dead", "textures/enemy_dead.png"},
@@ -84,6 +84,20 @@ bool AssetManager::loadAll() {
 
     for (const auto& entry : kExpectedTextures) {
         loadOptionalTexture(entry.key, entry.relativePath);
+    }
+
+    // Player walk cycle: 4 frames for each of the 4 facing directions.
+    static constexpr std::array<const char*, 4> kDirectionKeys{{"front", "back", "left", "right"}};
+    static constexpr std::array<const char*, 4> kDirectionFiles{{"przod", "tyl", "lewo", "prawo"}};
+    for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
+        for (int frame = 1; frame <= 4; ++frame) {
+            char key[40]{};
+            char path[96]{};
+            std::snprintf(key, sizeof(key), "player_walk_%s_%d", kDirectionKeys[dir], frame);
+            std::snprintf(
+                path, sizeof(path), "textures/Klatki_Bohater/%s_%d.png", kDirectionFiles[dir], frame);
+            loadOptionalTexture(key, path);
+        }
     }
 
     if (const Texture* cone = getTexture("light_cone"); cone != nullptr) {
