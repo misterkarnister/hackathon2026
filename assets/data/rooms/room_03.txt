@@ -1,0 +1,28 @@
+# Room 03 - Izolatka (Isolation Cell - unlocked with key 'izolatka')
+name Izolatka
+map_pos 2 1
+ambient 18 14 22
+
+layout_begin
+##############
+#............#
+#..###..###..#
+#..#......#..#
+#............#
+D.....S......#
+#............#
+#..###..###..#
+#............#
+##############
+layout_end
+
+door 0 5 room_02 16 8
+
+item 6 3 melee_pipe 10
+item 11 1 medkit
+item 11 8 ammo 12
+
+note 7 3 note_04
+
+enemy 9 5 common
+enemy 10 4 common

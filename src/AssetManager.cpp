@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -26,8 +27,7 @@ bool AssetManager::init(SDL_Renderer* renderer) {
         std::fprintf(stderr, "SDL_GetBasePath failed: %s\n", SDL_GetError());
         assetRoot_ = std::filesystem::path("assets");
     } else {
-        const std::u8string utf8BasePath(
-            reinterpret_cast<const char8_t*>(basePath));
+        const std::u8string utf8BasePath(reinterpret_cast<const char8_t*>(basePath));
         assetRoot_ = std::filesystem::path(utf8BasePath) / "assets";
     }
 
@@ -40,10 +40,53 @@ void AssetManager::shutdown() {
     assetRoot_.clear();
 }
 
+std::filesystem::path AssetManager::resolvePath(const std::string& relativePath) const {
+    const std::filesystem::path primary = assetRoot_ / relativePath;
+    std::error_code ec;
+    if (std::filesystem::exists(primary, ec)) {
+        return primary;
+    }
+
+    const std::filesystem::path fallback = std::filesystem::path("assets") / relativePath;
+    if (std::filesystem::exists(fallback, ec)) {
+        return fallback;
+    }
+
+    return primary;
+}
+
 bool AssetManager::loadAll() {
-    if (!loadTexture("placeholder", "textures/placeholder.png")) {
-        std::fprintf(stderr, "Failed to load required assets\n");
-        return false;
+    struct TextureEntry {
+        const char* key;
+        const char* relativePath;
+    };
+
+    constexpr std::array<TextureEntry, 17> kExpectedTextures{{
+        {"placeholder", "textures/placeholder.png"},
+        {"tile_floor", "textures/tile_floor.png"},
+        {"tile_wall_top", "textures/tile_wall_top.png"},
+        {"tile_wall_front", "textures/tile_wall_front.png"},
+        {"tile_door", "textures/tile_door.png"},
+        {"player_idle", "textures/player_idle.png"},
+        {"light_cone", "textures/light_cone.png"},
+        {"enemy_common", "textures/enemy_common.png"},
+        {"enemy_dead", "textures/enemy_dead.png"},
+        {"item_melee", "textures/item_melee.png"},
+        {"item_pistol", "textures/item_pistol.png"},
+        {"item_ammo", "textures/item_ammo.png"},
+        {"item_medkit", "textures/item_medkit.png"},
+        {"item_key", "textures/item_key.png"},
+        {"obj_chest", "textures/obj_chest.png"},
+        {"obj_hex_altar", "textures/obj_hex_altar.png"},
+        {"item_note", "textures/item_note.png"},
+    }};
+
+    for (const auto& entry : kExpectedTextures) {
+        loadOptionalTexture(entry.key, entry.relativePath);
+    }
+
+    if (const Texture* cone = getTexture("light_cone"); cone != nullptr) {
+        cone->setBlendMode(SDL_BLENDMODE_ADD);
     }
 
     return true;
@@ -56,7 +99,7 @@ bool AssetManager::loadTexture(const std::string& key, const std::string& relati
     }
 
     auto texture = std::make_unique<Texture>();
-    const std::filesystem::path path = assetRoot_ / relativePath;
+    const std::filesystem::path path = resolvePath(relativePath);
     if (!texture->load(renderer_, path)) {
         return false;
     }
@@ -65,9 +108,26 @@ bool AssetManager::loadTexture(const std::string& key, const std::string& relati
     return true;
 }
 
+bool AssetManager::loadOptionalTexture(const std::string& key,
+                                       const std::string& relativePath) {
+    if (renderer_ == nullptr) {
+        return false;
+    }
+
+    const std::filesystem::path path = resolvePath(relativePath);
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        std::printf("[AssetManager] Optional texture '%s' missing; fallback rect active.\n",
+                    relativePath.c_str());
+        return false;
+    }
+
+    return loadTexture(key, relativePath);
+}
+
 const Texture* AssetManager::getTexture(const std::string& key) const {
     const auto it = textures_.find(key);
     return it == textures_.end() ? nullptr : it->second.get();
 }
 
-}
+} // namespace hackathon

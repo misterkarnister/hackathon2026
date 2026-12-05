@@ -1,0 +1,31 @@
+# Collectible Lore Notes - "Wszystko ma swoja cene"
+
+note_begin note_01
+title Dziennik Stroza Azylu
+To pomieszczenie na polnocy jest jedynym miejscem, do ktorego te istoty nie wchodza.
+
+Zostawilem tu stalowa Skrzynie Depozytowa - szesc kieszeni w plaszczu to za malo, jesli chcesz przezyc. Nadmiar amunicji i kluczy odkladaj tutaj.
+
+Nie dotykaj jednak Oltarza Hexow, jesli nie musisz. Kazdy pakt daje nadludzka moc, ale na stale wypala jeden z Twoich zmyslow.
+note_end
+
+note_begin note_02
+title Raport Medyczny #12 - Zmysly
+Obiekty wykazaly wyostrzenie tzw. Szostego Zmyslu. W calkowitej ciemnosci potrafia wyczuc bicie serca istot ukrytych za betonowymi scianami jako czerwone pulsy.
+
+Uwaga kliniczna: u pacjentow, ktorzy zawarli Pakt Rozdwojonej Jazni, uklad nerwowy zaczyna generowac widmowe sygnaly w pustych katach korytarzy.
+note_end
+
+note_begin note_03
+title Notatka Ochrony - Halas
+Bron palna dziala blyskawicznie, ale akustyka Sali Obserwacyjnej niesie huk wystrzalu przez wszystkie sciany dzialowe.
+
+Jesli oddasz strzal z pistoletu 9mm bez przygotowanej drogi ucieczki, sciana przed Toba nie zatrzyma tych z drugiego konca sali. Rura wodociagowa jest cicha - dopoki nie peknie w dloni.
+note_end
+
+note_begin note_04
+title Protokol Izolatki
+Pacjent zamkniety za wschodnimi drzwiami na klucz powtarzal w kolko jedno zdanie, wydrapujac je paznokciami na tynku:
+
+"WSZYSTKO MA SWOJA CENE. ODDALEM OCZY, ZEBY ICH SLYSZEC. ODDALEM KREW, ZEBY PRZETRWAC."
+note_end

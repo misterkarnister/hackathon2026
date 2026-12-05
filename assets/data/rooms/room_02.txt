@@ -1,0 +1,32 @@
+# Room 02 - Sala Obserwacyjna (Observation Wing)
+name Sala Obserwacyjna
+map_pos 1 1
+ambient 12 20 24
+
+layout_begin
+##################
+#.......#........#
+#..##...#...###..#
+#..##.......###..#
+#................#
+D.....####.......#
+#.....#..#.......#
+#................#
+#..####.....###..D
+#..#........#....#
+#........S.......#
+##################
+layout_end
+
+door 0 5 room_01 16 5
+door_locked 17 8 room_03 1 5 izolatka
+
+item 4 1 ammo 8
+item 15 2 key izolatka Klucz do Izolatki
+item 2 9 medkit
+
+note 7 6 note_03
+
+enemy 10 4 common
+enemy 14 6 common
+enemy 8 9 common

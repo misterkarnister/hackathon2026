@@ -70,6 +70,13 @@ void Texture::destroy() {
     height_ = 0.0f;
 }
 
+bool Texture::setBlendMode(SDL_BlendMode blendMode) const {
+    if (texture_ == nullptr) {
+        return false;
+    }
+    return SDL_SetTextureBlendMode(texture_, blendMode);
+}
+
 bool Texture::render(SDL_Renderer* renderer, const SDL_FRect& destination) const {
     if (renderer == nullptr || texture_ == nullptr) {
         return false;
@@ -82,4 +89,16 @@ bool Texture::render(SDL_Renderer* renderer, float x, float y) const {
     return render(renderer, destination);
 }
 
+bool Texture::renderRotated(SDL_Renderer* renderer,
+                            const SDL_FRect& destination,
+                            double angleDegrees,
+                            const SDL_FPoint* center,
+                            SDL_FlipMode flip) const {
+    if (renderer == nullptr || texture_ == nullptr) {
+        return false;
+    }
+    return SDL_RenderTextureRotated(
+        renderer, texture_, nullptr, &destination, angleDegrees, center, flip);
 }
+
+} // namespace hackathon

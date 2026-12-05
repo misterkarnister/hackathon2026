@@ -1,0 +1,209 @@
+#include "Enemy.hpp"
+
+#include "Player.hpp"
+#include "Room.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace hackathon {
+
+namespace {
+constexpr float kHitFlashDuration = 0.14f;
+constexpr float kKnockbackDamping = 10.0f;
+} // namespace
+
+Enemy::Enemy(Vec2 spawnWorldPos)
+    : position_(spawnWorldPos),
+      homePosition_(spawnWorldPos),
+      targetPosition_(spawnWorldPos) {}
+
+void Enemy::alertToNoise(Vec2 noiseOrigin, float noiseRadius) {
+    if (!isAlive()) {
+        return;
+    }
+
+    const float distSq = (noiseOrigin - position_).lengthSquared();
+    if (distSq <= noiseRadius * noiseRadius) {
+        targetPosition_ = noiseOrigin;
+        alertMemoryTimer_ = 6.5f;
+        if (state_ != EnemyState::Chasing) {
+            state_ = EnemyState::Investigating;
+        }
+    }
+}
+
+void Enemy::takeDamage(float amount, Vec2 knockbackVelocity, const Room& room) {
+    if (!isAlive() || amount <= 0.0f) {
+        return;
+    }
+
+    health_ = std::max(0.0f, health_ - amount);
+    hitFlashTimer_ = kHitFlashDuration;
+    knockbackVelocity_ = knockbackVelocity;
+
+    if (health_ <= 0.0f) {
+        state_ = EnemyState::Dead;
+        knockbackVelocity_ = {0.0f, 0.0f};
+        return;
+    }
+
+    // Immediate small push + alert toward attacker direction
+    moveWithCollisions(knockbackVelocity * 0.04f, room);
+    if (knockbackVelocity.lengthSquared() > 0.01f) {
+        const Vec2 attackerDir = knockbackVelocity.normalized() * -1.0f;
+        targetPosition_ = position_ + attackerDir * 140.0f;
+        alertMemoryTimer_ = 5.0f;
+        if (state_ == EnemyState::Idle) {
+            state_ = EnemyState::Investigating;
+        }
+    }
+}
+
+float Enemy::hitFlashRatio() const {
+    return std::clamp(hitFlashTimer_ / kHitFlashDuration, 0.0f, 1.0f);
+}
+
+AABB Enemy::collider() const {
+    return colliderAt(position_);
+}
+
+AABB Enemy::hitBox() const {
+    return AABB{
+        position_.x - kVisualWidth * 0.5f,
+        position_.y - kVisualHeight + 4.0f,
+        kVisualWidth,
+        kVisualHeight,
+    };
+}
+
+AABB Enemy::colliderAt(Vec2 feetPos) {
+    return AABB{
+        feetPos.x - kColliderWidth * 0.5f,
+        feetPos.y - kColliderHeight * 0.5f,
+        kColliderWidth,
+        kColliderHeight,
+    };
+}
+
+void Enemy::moveWithCollisions(Vec2 step, const Room& room) {
+    if (std::abs(step.x) > 0.0f) {
+        const Vec2 candidateX{position_.x + step.x, position_.y};
+        if (!room.collidesWithWalls(colliderAt(candidateX))) {
+            position_.x = candidateX.x;
+        }
+    }
+
+    if (std::abs(step.y) > 0.0f) {
+        const Vec2 candidateY{position_.x, position_.y + step.y};
+        if (!room.collidesWithWalls(colliderAt(candidateY))) {
+            position_.y = candidateY.y;
+        }
+    }
+}
+
+void Enemy::updateTimersAndKnockback(float deltaSeconds, const Room& room) {
+    if (attackTimer_ > 0.0f) {
+        attackTimer_ = std::max(0.0f, attackTimer_ - deltaSeconds);
+    }
+    if (hitFlashTimer_ > 0.0f) {
+        hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaSeconds);
+    }
+    if (alertMemoryTimer_ > 0.0f) {
+        alertMemoryTimer_ = std::max(0.0f, alertMemoryTimer_ - deltaSeconds);
+    }
+
+    if (knockbackVelocity_.lengthSquared() > 1.0f) {
+        moveWithCollisions(knockbackVelocity_ * deltaSeconds, room);
+        const float damp = std::exp(-kKnockbackDamping * deltaSeconds);
+        knockbackVelocity_ = knockbackVelocity_ * damp;
+    } else {
+        knockbackVelocity_ = {0.0f, 0.0f};
+    }
+}
+
+CommonEnemy::CommonEnemy(Vec2 spawnWorldPos)
+    : Enemy(spawnWorldPos) {
+    health_ = 70.0f;
+    maxHealth_ = 70.0f;
+    chaseSpeed_ = 128.0f;
+    investigateSpeed_ = 90.0f;
+    sightRange_ = 285.0f;
+    attackRange_ = 38.0f;
+    attackDamage_ = 18.0f;
+    attackCooldown_ = 0.95f;
+}
+
+void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
+    if (!isAlive()) {
+        return;
+    }
+
+    updateTimersAndKnockback(deltaSeconds, room);
+    idlePhase_ += deltaSeconds * 1.8f;
+
+    if (!player.isAlive()) {
+        state_ = EnemyState::Idle;
+        return;
+    }
+
+    const Vec2 toPlayer = player.position() - position_;
+    const float distToPlayer = toPlayer.length();
+
+    const Vec2 eyeWorld{position_.x, position_.y - 16.0f};
+    const Vec2 playerBodyWorld{player.position().x, player.position().y - 16.0f};
+    const bool seesPlayer =
+        (distToPlayer <= sightRange_) && room.hasLineOfSight(eyeWorld, playerBodyWorld);
+
+    if (seesPlayer) {
+        state_ = EnemyState::Chasing;
+        targetPosition_ = player.position();
+        alertMemoryTimer_ = 4.5f;
+    } else if (state_ == EnemyState::Chasing) {
+        if (alertMemoryTimer_ > 0.0f) {
+            state_ = EnemyState::Investigating;
+        } else {
+            state_ = EnemyState::Idle;
+        }
+    } else if (state_ == EnemyState::Investigating && alertMemoryTimer_ <= 0.0f) {
+        state_ = EnemyState::Idle;
+    }
+
+    // Melee bite/claw attack when in contact range
+    if (distToPlayer <= attackRange_) {
+        if (attackTimer_ <= 0.0f) {
+            const Vec2 pushDir = toPlayer.normalized();
+            player.takeDamage(attackDamage_, pushDir * 180.0f, room);
+            attackTimer_ = attackCooldown_;
+        }
+        return;
+    }
+
+    if (state_ == EnemyState::Chasing) {
+        const Vec2 dir = toPlayer.normalized();
+        moveWithCollisions(dir * (chaseSpeed_ * deltaSeconds), room);
+    } else if (state_ == EnemyState::Investigating) {
+        const Vec2 toTarget = targetPosition_ - position_;
+        if (toTarget.lengthSquared() > 144.0f) {
+            const Vec2 dir = toTarget.normalized();
+            moveWithCollisions(dir * (investigateSpeed_ * deltaSeconds), room);
+        } else {
+            // Reached the noise/last-seen point; linger briefly then calm down
+            if (alertMemoryTimer_ > 1.2f) {
+                alertMemoryTimer_ = 1.2f;
+            }
+        }
+    } else {
+        // Subtle idle patrol around spawn point
+        const Vec2 patrolPoint{
+            homePosition_.x + std::cos(idlePhase_) * 20.0f,
+            homePosition_.y + std::sin(idlePhase_ * 0.7f) * 14.0f,
+        };
+        const Vec2 toPatrol = patrolPoint - position_;
+        if (toPatrol.lengthSquared() > 16.0f) {
+            moveWithCollisions(toPatrol.normalized() * (28.0f * deltaSeconds), room);
+        }
+    }
+}
+
+} // namespace hackathon

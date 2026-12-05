@@ -15,6 +15,11 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(SDL3Vendored)
 sdl3_setup_vendored()
 
+file(GLOB_RECURSE PROJECT_HEADERS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
+)
+
 file(GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cxx"
@@ -22,7 +27,7 @@ file(GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c++"
 )
 
-add_executable(hackathon2026 ${PROJECT_SOURCES})
+add_executable(hackathon2026 ${PROJECT_SOURCES} ${PROJECT_HEADERS})
 target_include_directories(hackathon2026 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(hackathon2026 PRIVATE
     SDL3::SDL3
