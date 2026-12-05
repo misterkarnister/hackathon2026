@@ -79,7 +79,7 @@ public:
                 const Player& player,
                 const Room& worldMap,
                 const HexSystem& hexSystem,
-                const Notebook& notebook);
+                Notebook& notebook);
 
 private:
     bool transferItemToChest(ItemInstance& inOutItem);
@@ -120,7 +120,7 @@ private:
                          const Player& player,
                          const Room& worldMap,
                          const HexSystem& hexSystem,
-                         const Notebook& notebook);
+                         Notebook& notebook);
     void renderInventoryTab(SDL_Renderer* renderer,
                             const SDL_FRect& contentRect,
                             const AssetManager& assets,
@@ -135,7 +135,7 @@ private:
                       const Room& worldMap);
     void renderNotebookTab(SDL_Renderer* renderer,
                            const SDL_FRect& contentRect,
-                           const Notebook& notebook);
+                           Notebook& notebook);
     void renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& contentRect);
 
     void renderChestModal(SDL_Renderer* renderer,

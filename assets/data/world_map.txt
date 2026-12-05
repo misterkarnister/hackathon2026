@@ -1,9 +1,9 @@
 # Continuous World Map - "Wszystko ma swoja cene"
 # Single interconnected horror facility (64x40 tiles, 2560 total - over 2x the old 44x27 map).
-# North-West: Starting Cell, Azyl Stroza (safe), Gorny Archiwum, Reception/Archive.
+# North-West: Starting Cell, Azyl Stroza (safe), Gorne Archiwum, Reception/Archive.
 # South-West: Armory (code 4729), Generatorownia (hostile side branch).
 # East: Locked Observation Ward (ward key), Kaplica Azylu (safe), Laboratory (lab key),
-#       Prosektorium (code 8105) and Crematorium. Five Hex altars (four pacts +
+#       Prosektorium (code 8105) and Crematorium (crematorium key). Five Hex altars (four pacts +
 #       the trial pact in the starting cell).
 
 name Kompleks Badawczy Echo-4
@@ -70,6 +70,7 @@ door_code 13 30 armory_lock Zbrojownia - wejscie od Generatorowni
 door_code 40 24 morgue_lock Prosektorium - wymagany kod
 door_key  33 17 klucz_oddzial Sluza Oddzialu - wymagany klucz
 door_key  54 16 klucz_lab Laboratorium - wymagany klucz
+door_key  44 31 klucz_krematorium Sluza Krematorium - wymagany klucz
 
 # Interactive Keypad Puzzles (keypad <tx> <ty> <code> <targetDoorTag> <Title>)
 keypad 21 22 4729 armory_lock Zamek Szyfrowy Zbrojowni
@@ -92,7 +93,7 @@ note  24 4 note_06
 # Test weapons next to the spawn point so both armed character sheets can be checked.
 item 5 16 knife
 item 7 18 pistol 6
-note  20 14 note_01
+note  6 15 note_01
 note  29 14 note_03
 item  28 20 ammo 6
 
@@ -123,8 +124,9 @@ enemy 39 18 common
 enemy 48 21 common
 enemy 45 19 common
 
-# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4
+# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4 + Crematorium Key
 item  61 18 ammo 10
+item  60 17 key klucz_krematorium Klucz do Krematorium
 note  57 14 note_07
 hex_altar 59 20 krwawe_szklo
 enemy 58 16 common

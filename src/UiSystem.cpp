@@ -1621,7 +1621,7 @@ void UiSystem::renderMapTab(SDL_Renderer* renderer,
 
 void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
                                  const SDL_FRect& contentRect,
-                                 const Notebook& notebook) {
+                                 Notebook& notebook) {
     const SDL_FRect leftPane{
         contentRect.x + 12.0f,
         contentRect.y + 12.0f,
@@ -1676,6 +1676,12 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
         selectedNoteIndex_ = 0;
     }
 
+    // Wybrana notatka jest wlasnie wyswietlana w prawym panelu - oznacz ja jako przeczytana.
+    if (const NoteEntry* selected = notebook.findNote(ids[selectedNoteIndex_]);
+        selected != nullptr) {
+        notebook.markRead(selected->id);
+    }
+
     const float listStartY = leftPane.y + 44.0f;
     for (std::size_t i = 0; i < ids.size(); ++i) {
         const NoteEntry* entry = notebook.findNote(ids[i]);
@@ -1684,6 +1690,7 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
         }
 
         const bool sel = (i == selectedNoteIndex_);
+        const bool read = notebook.isRead(entry->id);
         const SDL_FRect rowRect{
             leftPane.x + 8.0f,
             listStartY + static_cast<float>(i) * 46.0f,
@@ -1697,22 +1704,50 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
             renderer, sel ? 235 : 68, sel ? 195 : 78, sel ? 95 : 96, 255);
         SDL_RenderRect(renderer, &rowRect);
 
+        char rowLabel[192]{};
+        std::snprintf(rowLabel,
+                      sizeof(rowLabel),
+                      "%zu. %s",
+                      i + 1,
+                      entry->title.c_str());
+        const ColorRGBA titleColor =
+            sel ? ColorRGBA{250, 232, 165, 255}
+                : (read ? ColorRGBA{150, 158, 172, 255}
+                        : ColorRGBA{228, 214, 170, 255});
         drawText(renderer,
                  rowRect.x + 10.0f,
                  rowRect.y + 12.0f,
                  1.2f,
-                 sel ? ColorRGBA{250, 232, 165, 255} : ColorRGBA{200, 208, 220, 255},
-                 entry->title);
+                 titleColor,
+                 rowLabel);
+
+        if (!read) {
+            const SDL_FRect unreadMarker{
+                rowRect.x + rowRect.w - 18.0f,
+                rowRect.y + (rowRect.h - 8.0f) * 0.5f,
+                8.0f,
+                8.0f,
+            };
+            SDL_SetRenderDrawColor(renderer, 235, 180, 70, 255);
+            SDL_RenderFillRect(renderer, &unreadMarker);
+        }
     }
 
     if (const NoteEntry* activeNote = notebook.findNote(ids[selectedNoteIndex_]);
         activeNote != nullptr) {
+        char noteHeader[256]{};
+        std::snprintf(noteHeader,
+                      sizeof(noteHeader),
+                      "%zu / %zu  -  %s",
+                      selectedNoteIndex_ + 1,
+                      ids.size(),
+                      activeNote->title.c_str());
         drawText(renderer,
                  rightPane.x + 24.0f,
                  rightPane.y + 22.0f,
                  1.75f,
                  ColorRGBA{244, 222, 162, 255},
-                 activeNote->title);
+                 noteHeader);
 
         SDL_SetRenderDrawColor(renderer, 120, 102, 74, 255);
         SDL_RenderLine(renderer,
@@ -1793,7 +1828,7 @@ void UiSystem::renderPauseMenu(SDL_Renderer* renderer,
                                const Player& player,
                                const Room& worldMap,
                                const HexSystem& hexSystem,
-                               const Notebook& notebook) {
+                               Notebook& notebook) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
@@ -2412,7 +2447,7 @@ void UiSystem::render(SDL_Renderer* renderer,
                       const Player& player,
                       const Room& worldMap,
                       const HexSystem& hexSystem,
-                      const Notebook& notebook) {
+                      Notebook& notebook) {
     if (mode_ == UiMode::None || renderer == nullptr) {
         return;
     }

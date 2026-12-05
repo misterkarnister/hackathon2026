@@ -2,7 +2,7 @@
 
 note_begin note_01
 title Notatka z Celi #09
-Obudziles sie bez broni, a korytarze osrodka tonac w absolutnej ciemnosci po awarii zasilania.
+Obudziles sie w izolatce bez broni, a korytarze osrodka tona w absolutnej ciemnosci po awarii zasilania.
 
 Wschodnia sluza prowadzaca na Oddzial Obserwacyjny jest zamknieta na klucz. Klucz oraz bron sluzbowa znajduja sie w Zbrojowni Ochrony na poludniu Holu Przyjec.
 
@@ -36,23 +36,23 @@ Uwazaj z pistoletem 9mm: jeden wystrzal niesie sie echem przez caly oddzial.
 Awaryjny kod do poludniowej sluzy Prosektorium:  8 1 0 5
 note_end
 
-note_begin note_05
+note_begin note_05z8
 title Zapiski Rytualne Prosektorium
-Oltarze rozstawione w glebi kompleksu przyjmuja tylko jedna przysiege kazdy - po wypiciu z czaszy ogien w kamieniu gasnie na zawsze.
+Kompleks Echo-4 wybudowano wokol podziemnej sieci kamiennych oltarzy. Kazdy z nich przyjmuje tylko jedna przysiege - po wypiciu z czaszy ogien w kamieniu gasnie na zawsze.
 
 Wszystko ma swoja cene: sila odbiera wzrok, pewna reka ciazy w nogach, a przenikliwosc umyslu rodzi falszywe widma w ciemnosci.
 note_end
 
 note_begin note_06
 title Raport z Gornego Archiwum
-Laboratorium Chemiczne na wschodzie zostalo zamkniete po wycieku. Jedyny klucz do jego sluzy lezy w Prosektorium, wsrod rzeczy personelu.
+Pod pretekstem ewakuacji cywilnej sciagnelismy tu mieszkancow z rodzinami, ale obiektow badawczych wciaz brakuje. Laboratorium Chemiczne na wschodzie zostalo zamkniete po wycieku - jedyny klucz do jego sluzy lezy w Prosektorium, a w samym Laboratorium zamknieto karte dostepu do Krematorium.
 
-Generatorownia na poludnie od Celi Przebudzenia wciaz pracuje. Drzwi Zbrojowni od tamtej strony maja ten sam szyfr co przejscie przy Holu Przyjec.
+Generatorownia na poludnie od Celi Przebudzenia wciaz pracuje. Drzwi Zbrojowni od strony Generatorowni sa podpiete pod ten sam zamek centralny co terminal w Holu Przyjec.
 note_end
 
 note_begin note_07
 title Zapiski Laboratoryjne
-Czwarty Oltarz nie ma juz bezpiecznej ofiary. Kto wypije z czaszy Krwawego Szkla, odda czesc ciala, ale zyska oczy zdolne rozcinac mrok.
+Ostatni Oltarz w glebi kompleksu nie ma juz bezpiecznej ofiary. Kto wypije z jego czaszy, odda czesc ciala, ale zyska dar, ktorego nie da sie zdobyc w zaden inny sposob.
 
 Nie ufaj pulsom, ktore widzisz bez latarki. Czesc z nich nie nalezy do zadnego czlowieka.
 note_end
@@ -65,10 +65,10 @@ Jesli utkniesz przy zamknietych drzwiach Zbrojowni, wroc do Holu Przyjec i wpisz
 note_end
 
 note_begin note_09
-title Karta Krematorium
-Krematorium bylo ostatnim miejscem, do ktorego personel uciekl, gdy Oddzial Obserwacyjny wymknal sie spod kontroli.
+title Ostatni Wpis Operatora Piecow
+Zaspawalismy wrota ewakuacyjne w Krematorium od srodka, zeby to cos nie wydostalo sie na powierzchnie. Ten stwor wypil ze wszystkich czasz naraz, gdy wybuchl bunt.
 
-Jesli znajdziesz klucz laboratoryjny, nie wchodz do Laboratorium bez broni.
+Nie rob halasu - on juz nie ma oczu, ale slyszy bicie serca z drugiego konca sali.
 note_end
 
 note_begin note_10

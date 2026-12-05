@@ -21,7 +21,9 @@ public:
     void resetCollected();
 
     bool collectNote(const std::string& noteId);
+    void markRead(const std::string& noteId);
     [[nodiscard]] bool isCollected(const std::string& noteId) const;
+    [[nodiscard]] bool isRead(const std::string& noteId) const;
     [[nodiscard]] const NoteEntry* findNote(const std::string& noteId) const;
 
     [[nodiscard]] const std::vector<std::string>& collectedIds() const {
@@ -32,6 +34,7 @@ public:
 private:
     std::vector<NoteEntry> catalog_;
     std::vector<std::string> collectedIds_;
+    std::vector<std::string> readIds_;
 };
 
 } // namespace hackathon

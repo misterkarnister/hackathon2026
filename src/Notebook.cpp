@@ -97,6 +97,7 @@ void Notebook::buildFallbackCatalog() {
 
 void Notebook::resetCollected() {
     collectedIds_.clear();
+    readIds_.clear();
 }
 
 bool Notebook::collectNote(const std::string& noteId) {
@@ -107,9 +108,20 @@ bool Notebook::collectNote(const std::string& noteId) {
     return true;
 }
 
+void Notebook::markRead(const std::string& noteId) {
+    if (!isCollected(noteId) || isRead(noteId)) {
+        return;
+    }
+    readIds_.push_back(noteId);
+}
+
 bool Notebook::isCollected(const std::string& noteId) const {
     return std::find(collectedIds_.begin(), collectedIds_.end(), noteId) !=
            collectedIds_.end();
+}
+
+bool Notebook::isRead(const std::string& noteId) const {
+    return std::find(readIds_.begin(), readIds_.end(), noteId) != readIds_.end();
 }
 
 const NoteEntry* Notebook::findNote(const std::string& noteId) const {
