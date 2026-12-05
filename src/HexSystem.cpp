@@ -113,6 +113,25 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
             iss >> current.pistolDamageMultiplier;
         } else if (key == "pistol_noise_mult") {
             iss >> current.pistolNoiseMultiplier;
+        } else if (key == "pistol_reload_mult") {
+            iss >> current.pistolReloadMultiplier;
+        } else if (key == "inventory_slots_delta") {
+            iss >> current.inventorySlotsDelta;
+        } else if (key == "silent_steps") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.silentSteps = (flag != 0);
+            }
+        } else if (key == "glass_immune") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.glassImmune = (flag != 0);
+            }
+        } else if (key == "disable_flashlight") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.disablesFlashlight = (flag != 0);
+            }
         } else if (key == "heal_on_kill") {
             iss >> current.healOnKill;
         }
@@ -182,6 +201,32 @@ void HexSystem::buildFallbackCatalog() {
     trial.sixthSenseMultiplier = 1.25f;
     trial.healOnKill = 5.0f;
     catalog_.push_back(trial);
+
+    HexDeal crushedHand;
+    crushedHand.id = "zmiazdzona_dlon";
+    crushedHand.name = "Pakt Zmiazdzonej Dloni";
+    crushedHand.priceDescription =
+        "EKWIPUNEK 6 -> 4 sloty (nadmiar wypada pod oltarzem) oraz +60% czasu "
+        "przeladowania broni palnej";
+    crushedHand.boonDescription =
+        "Szosty Zmysl +100% zasiegu (czerwone pulsy widoczne przez sciany)";
+    crushedHand.sixthSenseMultiplier = 2.00f;
+    crushedHand.inventorySlotsDelta = -2;
+    crushedHand.pistolReloadMultiplier = 1.60f;
+    catalog_.push_back(crushedHand);
+
+    HexDeal burntVeins;
+    burntVeins.id = "wypalone_zyly";
+    burntVeins.name = "Pakt Wypalonych Zyl";
+    burntVeins.priceDescription =
+        "LATARKA GASNIE NA ZAWSZE (widzisz tylko maly krag wokol siebie)";
+    burntVeins.boonDescription =
+        "Predkosc +20%, bezszelestne kroki i pelna odpornosc na potluczone szklo";
+    burntVeins.moveSpeedMultiplier = 1.20f;
+    burntVeins.silentSteps = true;
+    burntVeins.glassImmune = true;
+    burntVeins.disablesFlashlight = true;
+    catalog_.push_back(burntVeins);
 }
 
 void HexSystem::resetActiveHexes() {

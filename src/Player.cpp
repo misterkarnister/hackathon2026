@@ -23,6 +23,8 @@ void Player::reset() {
     aimAngleRadians_ = 0.0f;
     attackCooldownTimer_ = 0.0f;
     hurtFlashTimer_ = 0.0f;
+    pistolReloadTimer_ = 0.0f;
+    pistolReloadDuration_ = 0.0f;
     meleeWearToggle_ = false;
     isWalking_ = false;
     facing_ = Facing::Down;
@@ -78,6 +80,13 @@ void Player::update(float deltaSeconds, const Room& room) {
     }
     if (hurtFlashTimer_ > 0.0f) {
         hurtFlashTimer_ = std::max(0.0f, hurtFlashTimer_ - deltaSeconds);
+    }
+    if (pistolReloadTimer_ > 0.0f) {
+        pistolReloadTimer_ = std::max(0.0f, pistolReloadTimer_ - deltaSeconds);
+        if (pistolReloadTimer_ <= 0.0f) {
+            std::string feedback;
+            inventory_.reloadPistol(feedback);
+        }
     }
 
     if (knockbackVelocity_.lengthSquared() > 1.0f) {
@@ -135,8 +144,10 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     float sixthRange = PlayerSenses::kBaseSixthSenseRange;
     bool hallucinations = false;
     bool disableSixth = false;
+    bool flashlightDisabled = false;
 
     PlayerHexBonuses bonuses{};
+    int inventorySlotsDelta = 0;
 
     for (const auto& hexId : hexSystem.activeHexIds()) {
         const HexDeal* deal = hexSystem.findDeal(hexId);
@@ -153,12 +164,17 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         sixthRange *= deal->sixthSenseMultiplier;
         hallucinations = hallucinations || deal->causesHallucinations;
         disableSixth = disableSixth || deal->disablesSixthSense;
+        flashlightDisabled = flashlightDisabled || deal->disablesFlashlight;
 
         bonuses.meleeDamageMultiplier *= deal->meleeDamageMultiplier;
         bonuses.meleeReinforced = bonuses.meleeReinforced || deal->meleeReinforced;
         bonuses.pistolDamageMultiplier *= deal->pistolDamageMultiplier;
         bonuses.pistolNoiseMultiplier *= deal->pistolNoiseMultiplier;
+        bonuses.pistolReloadMultiplier *= deal->pistolReloadMultiplier;
         bonuses.healOnKill += deal->healOnKill;
+        bonuses.silentSteps = bonuses.silentSteps || deal->silentSteps;
+        bonuses.glassImmune = bonuses.glassImmune || deal->glassImmune;
+        inventorySlotsDelta += deal->inventorySlotsDelta;
     }
 
     const float baseHalfAngle = PlayerSenses::kBaseVisionHalfAngleRad;
@@ -177,7 +193,30 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     senses_.sixthSenseRange = std::clamp(sixthRange, 100.0f, 950.0f);
     senses_.sixthSenseHallucinations = hallucinations;
     senses_.sixthSenseDisabled = disableSixth;
+    senses_.flashlightDisabled = flashlightDisabled;
+
+    const int capacity = std::clamp(
+        static_cast<int>(Inventory::kMaxSlots) + inventorySlotsDelta,
+        1,
+        static_cast<int>(Inventory::kMaxSlots));
+    inventory_.setCapacity(static_cast<std::size_t>(capacity));
+    bonuses.inventorySlotsDelta =
+        capacity - static_cast<int>(Inventory::kMaxSlots);
+
     hexBonuses_ = bonuses;
+}
+
+void Player::startPistolReload(float durationSeconds) {
+    pistolReloadDuration_ = std::max(0.05f, durationSeconds);
+    pistolReloadTimer_ = pistolReloadDuration_;
+}
+
+float Player::reloadProgress() const {
+    if (pistolReloadTimer_ <= 0.0f || pistolReloadDuration_ <= 0.0f) {
+        return 1.0f;
+    }
+    return std::clamp(
+        1.0f - (pistolReloadTimer_ / pistolReloadDuration_), 0.0f, 1.0f);
 }
 
 bool Player::shouldConsumeMeleeDurability() {

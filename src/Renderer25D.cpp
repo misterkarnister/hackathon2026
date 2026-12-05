@@ -216,6 +216,11 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
     if (dist <= 12.0f) {
         return true;
     }
+    if (player.senses().flashlightDisabled) {
+        // Without a working flashlight only the tiny personal circle reveals
+        // the world; everything else must be picked up by the Sixth Sense.
+        return dist <= 86.0f && room.hasLineOfSight(origin, targetWorldPos);
+    }
     if (dist > player.senses().visionRange) {
         return false;
     }
@@ -1970,10 +1975,12 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         renderer_, hurt ? 250 : 218, hurt ? 140 : 188, hurt ? 140 : 162, 255);
     SDL_RenderFillRect(renderer_, &headRect);
 
-    const Vec2 lampOrigin = worldToScreen(player.flashlightOriginWorld());
-    const SDL_FRect lampRect{lampOrigin.x - 4.0f, lampOrigin.y - 4.0f, 8.0f, 8.0f};
-    SDL_SetRenderDrawColor(renderer_, 250, 232, 165, 255);
-    SDL_RenderFillRect(renderer_, &lampRect);
+    if (!player.senses().flashlightDisabled) {
+        const Vec2 lampOrigin = worldToScreen(player.flashlightOriginWorld());
+        const SDL_FRect lampRect{lampOrigin.x - 4.0f, lampOrigin.y - 4.0f, 8.0f, 8.0f};
+        SDL_SetRenderDrawColor(renderer_, 250, 232, 165, 255);
+        SDL_RenderFillRect(renderer_, &lampRect);
+    }
 }
 
 void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
@@ -2298,20 +2305,31 @@ void Renderer25D::renderLightingPass(const Room& room,
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
 
-    // Soft ~104px circular gradient around the player + warm inner core so player texture & nearby walls are always clearly visible
+    // Soft circular gradient around the player + warm inner core so player
+    // texture & nearby walls are always clearly visible. With the flashlight
+    // permanently burnt out the personal circle shrinks to a weak ember.
+    const bool flashlightOff = player.senses().flashlightDisabled;
     const Vec2 playerBodyScreen =
         worldToScreen(Vec2{player.position().x, player.position().y - 20.0f});
     renderProceduralRadialGlow(
-        playerBodyScreen, kPlayerAuraRadius, SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
+        playerBodyScreen,
+        flashlightOff ? 76.0f : kPlayerAuraRadius,
+        flashlightOff ? SDL_FColor{0.32f, 0.30f, 0.34f, 1.0f}
+                      : SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
     renderProceduralRadialGlow(
-        playerBodyScreen, kPlayerCoreGlowRadius, SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
+        playerBodyScreen,
+        flashlightOff ? 34.0f : kPlayerCoreGlowRadius,
+        flashlightOff ? SDL_FColor{0.28f, 0.22f, 0.20f, 1.0f}
+                      : SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
 
     // Wider & brighter wall-clipped main flashlight cone
-    const Texture* coneTex = assets.getTexture("light_cone");
-    if (coneTex != nullptr) {
-        coneTex->setBlendMode(SDL_BLENDMODE_ADD);
+    if (!flashlightOff) {
+        const Texture* coneTex = assets.getTexture("light_cone");
+        if (coneTex != nullptr) {
+            coneTex->setBlendMode(SDL_BLENDMODE_ADD);
+        }
+        renderWallClippedFlashlightCone(room, player, coneTex);
     }
-    renderWallClippedFlashlightCone(room, player, coneTex);
 
     // Brief muzzle flash right at barrel when firing pistol
     if (overlay.bulletTracers != nullptr) {

@@ -35,6 +35,10 @@ public:
     void recalculateHexEffects(const HexSystem& hexSystem);
     [[nodiscard]] bool shouldConsumeMeleeDurability();
 
+    void startPistolReload(float durationSeconds);
+    [[nodiscard]] bool isReloading() const { return pistolReloadTimer_ > 0.0f; }
+    [[nodiscard]] float reloadProgress() const;
+
     float heal(float amount);
     void takeDamage(float amount, Vec2 knockbackVelocity, const Room& room);
 
@@ -72,6 +76,8 @@ private:
     float aimAngleRadians_ = 0.0f;
     float attackCooldownTimer_ = 0.0f;
     float hurtFlashTimer_ = 0.0f;
+    float pistolReloadTimer_ = 0.0f;
+    float pistolReloadDuration_ = 0.0f;
     bool meleeWearToggle_ = false;
     bool isWalking_ = false;
     Facing facing_ = Facing::Down;

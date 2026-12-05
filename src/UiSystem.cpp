@@ -501,15 +501,18 @@ void UiSystem::handleEvent(const SDL_Event& event,
                     }
                 }
             } else if (activeTab_ == MenuTab::Inventory) {
+                const std::size_t capacity =
+                    std::max<std::size_t>(1, player.inventory().capacity());
+                if (selectedInvSlot_ >= capacity) {
+                    selectedInvSlot_ = capacity - 1;
+                }
                 if (key == SDLK_A || key == SDLK_LEFT) {
-                    selectedInvSlot_ =
-                        (selectedInvSlot_ + Inventory::kMaxSlots - 1) %
-                        Inventory::kMaxSlots;
+                    selectedInvSlot_ = (selectedInvSlot_ + capacity - 1) % capacity;
                 } else if (key == SDLK_D || key == SDLK_RIGHT) {
-                    selectedInvSlot_ = (selectedInvSlot_ + 1) % Inventory::kMaxSlots;
+                    selectedInvSlot_ = (selectedInvSlot_ + 1) % capacity;
                 } else if (key == SDLK_W || key == SDLK_UP || key == SDLK_S ||
                            key == SDLK_DOWN) {
-                    selectedInvSlot_ = (selectedInvSlot_ + 3) % Inventory::kMaxSlots;
+                    selectedInvSlot_ = (selectedInvSlot_ + 3) % capacity;
                 } else if (key == SDLK_RETURN || key == SDLK_SPACE) {
                     std::string fb;
                     player.inventory().equipOrUseSlot(selectedInvSlot_, player, fb);
@@ -537,7 +540,8 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 handleChestClick(clickPos, viewW, viewH, player);
                 break;
             case UiMode::HexAltar:
-                handleHexAltarClick(clickPos, viewW, viewH, player, hexSystem, audio);
+                handleHexAltarClick(
+                    clickPos, viewW, viewH, player, worldMap, hexSystem, audio);
                 break;
             case UiMode::KeypadPuzzle:
                 handleKeypadClick(clickPos, viewW, viewH, worldMap, audio);
@@ -595,8 +599,13 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
         constexpr float kCellGap = 12.0f;
         const float gridX = contentRect.x + 16.0f;
         const float gridY = contentRect.y + 178.0f;
+        const std::size_t capacity =
+            std::max<std::size_t>(1, player.inventory().capacity());
+        if (selectedInvSlot_ >= capacity) {
+            selectedInvSlot_ = capacity - 1;
+        }
 
-        for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+        for (std::size_t i = 0; i < capacity; ++i) {
             const std::size_t col = i % 3;
             const std::size_t row = i / 3;
             const SDL_FRect cellRect{
@@ -686,7 +695,7 @@ void UiSystem::handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& pla
     const float invX = panel.x + 42.0f;
     const float invY = panel.y + 132.0f;
 
-    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+    for (std::size_t i = 0; i < player.inventory().capacity(); ++i) {
         const SDL_FRect r{
             invX + static_cast<float>(i % 3) * (kCell + kGap),
             invY + static_cast<float>(i / 3) * (kCell + kGap),
@@ -737,7 +746,10 @@ void UiSystem::handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& pla
                 modalFeedback_ = "Wyjeto ze Skrzyni: " + itemName;
             } else {
                 chestSlots_[j]->quantity = moving.quantity;
-                modalFeedback_ = "Ekwipunek gracza jest pelny [6/6]!";
+                modalFeedback_ =
+                    "Ekwipunek gracza jest pelny [" +
+                    std::to_string(player.inventory().occupiedCount()) + "/" +
+                    std::to_string(player.inventory().capacity()) + "]!";
             }
             return;
         }
@@ -748,6 +760,7 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
                                    int viewW,
                                    int viewH,
                                    Player& player,
+                                   Room& worldMap,
                                    HexSystem& hexSystem,
                                    AudioManager& audio) {
     const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 740.0f, 380.0f);
@@ -763,8 +776,24 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
 
     if (pointInRect(mousePos, acceptBtn) && activeAltar_ != nullptr &&
         !activeAltar_->used) {
+        const Vec2 altarPos = activeAltar_->position;
         if (hexSystem.activateHex(activeAltar_->linkedHexId)) {
             player.recalculateHexEffects(hexSystem);
+
+            // A shrinking backpack (Pakt Zmiazdzonej Dloni) drops the surplus
+            // beneath the altar instead of silently destroying it.
+            std::vector<ItemInstance> overflow =
+                player.inventory().takeOverflowItems();
+            for (std::size_t i = 0; i < overflow.size(); ++i) {
+                const float ox =
+                    (i % 2 == 0 ? -1.0f : 1.0f) *
+                    (24.0f + 10.0f * static_cast<float>(i / 2));
+                const float oy = 26.0f + 7.0f * static_cast<float>(i);
+                worldMap.spawnGroundItem(altarPos + Vec2{ox, oy}, overflow[i]);
+            }
+            selectedInvSlot_ = std::min(
+                selectedInvSlot_, player.inventory().capacity() - 1);
+
             audio.playSfx("hex", 0.90f);
             activeAltar_->used = true;
             closeAll();
@@ -1158,8 +1187,16 @@ void UiSystem::renderHud(SDL_Renderer* renderer,
 
     std::string weaponLabel = "BRAK BRONI";
     ColorRGBA weaponColor{150, 158, 172, 255};
-    if (const ItemInstance* equipped = player.inventory().equippedItem();
-        equipped != nullptr) {
+    if (player.isReloading()) {
+        char reloadText[64]{};
+        std::snprintf(reloadText,
+                      sizeof(reloadText),
+                      "PRZELADOWANIE... %d%%",
+                      static_cast<int>(player.reloadProgress() * 100.0f));
+        weaponLabel = reloadText;
+        weaponColor = ColorRGBA{246, 184, 92, 255};
+    } else if (const ItemInstance* equipped = player.inventory().equippedItem();
+               equipped != nullptr) {
         char weaponText[96]{};
         if (equipped->type == ItemType::Pistol) {
             const int totalAmmo =
@@ -1188,11 +1225,12 @@ void UiSystem::renderHud(SDL_Renderer* renderer,
 
     // Bottom-center: quick inventory slots.
     const Inventory& inventory = player.inventory();
+    const std::size_t invCapacity = std::max<std::size_t>(1, inventory.capacity());
     const float slotSize = 40.0f * uiScale;
     const float slotGap = 5.0f * uiScale;
     const float invW =
-        static_cast<float>(Inventory::kMaxSlots) * slotSize +
-        static_cast<float>(Inventory::kMaxSlots - 1) * slotGap;
+        static_cast<float>(invCapacity) * slotSize +
+        static_cast<float>(invCapacity - 1) * slotGap;
     const float invX = (winW - invW) * 0.5f;
     const float invY = bottomY - slotSize;
     const SDL_FRect invPanel{
@@ -1207,7 +1245,7 @@ void UiSystem::renderHud(SDL_Renderer* renderer,
     SDL_RenderRect(renderer, &invPanel);
 
     const std::optional<std::size_t> equippedSlot = inventory.equippedSlot();
-    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+    for (std::size_t i = 0; i < invCapacity; ++i) {
         const SDL_FRect slotRect{
             invX + static_cast<float>(i) * (slotSize + slotGap),
             invY,
@@ -1472,20 +1510,24 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
     const SDL_FRect ekgBox{contentRect.x + 16.0f, contentRect.y + 16.0f, 340.0f, 132.0f};
     renderEkgMonitor(renderer, ekgBox, player);
 
+    const Inventory& inv = player.inventory();
+    const std::size_t invCapacity = std::max<std::size_t>(1, inv.capacity());
+    if (selectedInvSlot_ >= invCapacity) {
+        selectedInvSlot_ = invCapacity - 1;
+    }
     drawText(renderer,
              contentRect.x + 16.0f,
              contentRect.y + 156.0f,
              1.35f,
              ColorRGBA{195, 205, 222, 255},
-             "EKWIPUNEK [6 SLOTOW]:");
+             "EKWIPUNEK [" + std::to_string(invCapacity) + " SLOTOW]:");
 
     constexpr float kCellSize = 86.0f;
     constexpr float kCellGap = 12.0f;
     const float gridX = contentRect.x + 16.0f;
     const float gridY = contentRect.y + 178.0f;
 
-    const Inventory& inv = player.inventory();
-    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+    for (std::size_t i = 0; i < invCapacity; ++i) {
         const std::size_t col = i % 3;
         const std::size_t row = i / 3;
         const SDL_FRect cellRect{
@@ -1643,12 +1685,14 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
     } else if (s.visionConeCenterRad < -0.001f) {
         coneSide = " (lewa)";
     }
+    const char* lightSuffix = s.flashlightDisabled ? " [LATARKA ZGASLA]" : "";
     std::snprintf(buf,
                   sizeof(buf),
-                  "1. Widzenie: %.0f px  snop %.0f%%%s",
+                  "1. Widzenie: %.0f px  snop %.0f%%%s%s",
                   s.visionRange,
                   fovPercent,
-                  coneSide);
+                  coneSide,
+                  lightSuffix);
     ColorRGBA visionColor{215, 222, 235, 255};
     if (s.visionRange < PlayerSenses::kBaseVisionRange - 0.5f ||
         s.visionHalfAngleRad < PlayerSenses::kBaseVisionHalfAngleRad - 0.001f) {
@@ -1696,20 +1740,23 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
 
     drawText(renderer,
              rightX + 16.0f,
-             rightBox.y + 154.0f,
-             1.45f,
+             rightBox.y + 140.0f,
+             1.35f,
              ColorRGBA{228, 105, 115, 255},
              "AKTYWNE HEXY (PAKTY):");
 
     if (hexSystem.activeHexIds().empty()) {
         drawText(renderer,
                  rightX + 16.0f,
-                 rightBox.y + 184.0f,
-                 1.3f,
+                 rightBox.y + 166.0f,
+                 1.25f,
                  ColorRGBA{145, 155, 175, 255},
                  "Brak zawartych paktow.");
     } else {
-        float hy = rightBox.y + 182.0f;
+        // Compact three-line blocks (name / Dar / Cena) so all seven pacts fit
+        // inside the character sheet without spilling over the status panel.
+        const float textWidth = rightW - 30.0f;
+        float hy = rightBox.y + 163.0f;
         for (const auto& id : hexSystem.activeHexIds()) {
             const HexDeal* deal = hexSystem.findDeal(id);
             if (deal == nullptr) {
@@ -1718,22 +1765,22 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
             drawText(renderer,
                      rightX + 16.0f,
                      hy,
-                     1.35f,
+                     1.12f,
                      ColorRGBA{245, 215, 130, 255},
-                     "* " + deal->name);
+                     elideDebugText("* " + deal->name, textWidth, 1.12f));
             drawText(renderer,
-                     rightX + 28.0f,
-                     hy + 18.0f,
-                     1.15f,
+                     rightX + 24.0f,
+                     hy + 12.0f,
+                     0.95f,
                      ColorRGBA{105, 215, 135, 255},
-                     "+ " + deal->boonDescription);
+                     elideDebugText("+ " + deal->boonDescription, textWidth, 0.95f));
             drawText(renderer,
-                     rightX + 28.0f,
-                     hy + 34.0f,
-                     1.15f,
+                     rightX + 24.0f,
+                     hy + 23.0f,
+                     0.95f,
                      ColorRGBA{235, 95, 95, 255},
-                     "- " + deal->priceDescription);
-            hy += 56.0f;
+                     elideDebugText("- " + deal->priceDescription, textWidth, 0.95f));
+            hy += 33.0f;
         }
     }
 }
@@ -2220,15 +2267,16 @@ void UiSystem::renderChestModal(SDL_Renderer* renderer,
     const float invX = panel.x + 42.0f;
     const float invY = panel.y + 132.0f;
 
+    const Inventory& inv = player.inventory();
     drawText(renderer,
              invX,
              invY - 28.0f,
              1.4f,
              ColorRGBA{205, 215, 230, 255},
-             "TWOJ EKWIPUNEK [6] (Kliknij -> Schowaj):");
+             "TWOJ EKWIPUNEK [" + std::to_string(inv.capacity()) +
+                 "] (Kliknij -> Schowaj):");
 
-    const Inventory& inv = player.inventory();
-    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+    for (std::size_t i = 0; i < inv.capacity(); ++i) {
         const SDL_FRect r{
             invX + static_cast<float>(i % 3) * (kCell + kGap),
             invY + static_cast<float>(i / 3) * (kCell + kGap),

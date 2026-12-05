@@ -27,7 +27,14 @@ struct HexDeal {
     bool meleeReinforced = false;
     float pistolDamageMultiplier = 1.0f;
     float pistolNoiseMultiplier = 1.0f;
+    float pistolReloadMultiplier = 1.0f;
     float healOnKill = 0.0f;
+
+    // Inventory / movement / hazard modifiers
+    int inventorySlotsDelta = 0; // Negative values permanently shrink the backpack
+    bool silentSteps = false;
+    bool glassImmune = false;
+    bool disablesFlashlight = false;
 };
 
 class HexSystem {

@@ -105,6 +105,7 @@ private:
                              int viewW,
                              int viewH,
                              Player& player,
+                             Room& worldMap,
                              HexSystem& hexSystem,
                              AudioManager& audio);
     void handleKeypadClick(Vec2 mousePos,

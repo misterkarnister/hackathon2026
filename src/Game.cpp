@@ -22,6 +22,8 @@ constexpr float kMeleeRustleRadius = 55.0f;
 constexpr float kPistolNoiseRadius = 560.0f;
 constexpr float kGlassNoiseRadius = 300.0f;
 constexpr float kGlassStepCooldown = 2.0f;
+constexpr float kGlassDamage = 10.0f;
+constexpr float kBasePistolReloadSeconds = 0.90f;
 constexpr float kSixthSenseInterval = 1.45f;
 
 std::uint32_t nextRandom(std::uint32_t& state) {
@@ -244,8 +246,11 @@ void Game::handleEvent(const SDL_Event& event) {
             } else if (event.key.key == SDLK_E) {
                 handleInteractKey();
             } else if (event.key.key == SDLK_R) {
-                std::string feedback;
-                player_.inventory().reloadPistol(feedback);
+                if (!player_.isReloading() && player_.inventory().hasPistol()) {
+                    player_.startPistolReload(
+                        kBasePistolReloadSeconds *
+                        player_.hexBonuses().pistolReloadMultiplier);
+                }
             } else if (event.key.key >= SDLK_1 && event.key.key <= SDLK_6) {
                 const std::size_t idx =
                     static_cast<std::size_t>(event.key.key - SDLK_1);
@@ -601,6 +606,11 @@ void Game::updateGlassTraps(float dt) {
         return;
     }
 
+    // Pakt Wypalonych Zyl: complete immunity to broken glass (noise and damage).
+    if (player_.hexBonuses().glassImmune) {
+        return;
+    }
+
     const int tx = static_cast<int>(
         std::floor(player_.position().x / Room::kTileSize));
     const int ty = static_cast<int>(
@@ -655,6 +665,10 @@ void Game::dispatchGameplayEvents() {
 }
 
 void Game::handleGlassStep(const GameplayEvent& event) {
+    if (player_.hexBonuses().glassImmune) {
+        return;
+    }
+
     worldMap_.emitNoise(event.position, event.radius, true);
     noiseRings_.push_back(NoiseRingVfx{
         event.position,
@@ -662,9 +676,10 @@ void Game::handleGlassStep(const GameplayEvent& event) {
         0.45f,
         0.45f,
     });
-    transientPromptText_ = "[Szklo peka pod stopami!]";
+    player_.takeDamage(kGlassDamage, Vec2{0.0f, 0.0f}, worldMap_);
+    transientPromptText_ = "[Szklo peka! Skaleczenie -10 HP]";
     transientPromptPos_ = event.position;
-    transientPromptTimer_ = 1.1f;
+    transientPromptTimer_ = 1.4f;
     onGlassStep(event.position);
 }
 
@@ -691,7 +706,7 @@ void Game::handlePosterRead(const GameplayEvent& event) {
 
 void Game::onGlassStep(Vec2 position) {
     (void)position;
-    // TODO(audio): audio_.playSfx("glass_step", 0.8f);
+    audio_.playSfx("hurt", 0.55f);
 }
 
 void Game::onDepartmentKeyPickedUp(const std::string& keyId) {
@@ -875,7 +890,9 @@ void Game::update(double deltaSeconds) {
     if (player_.isAlive() && (player_.position() - prevPlayerPos).lengthSquared() > 0.25f) {
         stepSoundTimer_ -= dt;
         if (stepSoundTimer_ <= 0.0f) {
-            audio_.playSfx("step", 0.42f);
+            if (!player_.hexBonuses().silentSteps) {
+                audio_.playSfx("step", 0.42f);
+            }
             stepSoundTimer_ = 0.40f;
         }
     } else {

@@ -3,7 +3,7 @@
 # North-West: Starting Cell, Azyl Stroza (safe), Gorne Archiwum, Reception/Archive.
 # South-West: Armory (code 4729), Generatorownia (hostile side branch).
 # East: Locked Observation Ward (ward key), Kaplica Azylu (safe), Laboratory (lab key),
-#       Prosektorium (code 8105) and Crematorium (crematorium key). Five Hex altars (four pacts +
+#       Prosektorium (code 8105) and Crematorium (crematorium key). Seven Hex altars (six pacts +
 #       the trial pact in the starting cell).
 
 name Kompleks Badawczy Echo-4
@@ -85,6 +85,7 @@ chest 5 4
 item  11 4 medkit
 note  8 6 note_02
 hex_altar 11 7 utracone_oko
+hex_altar 3 7 zmiazdzona_dlon
 
 # Gorne Archiwum - light supplies, no enemies
 item  27 6 ammo 6
@@ -107,10 +108,11 @@ note 5 30 note_03
 enemy 3 31 common
 enemy 10 26 common
 
-# Safe Room #2 (Kaplica Azylu, deep east sector) - Chest + Medkit + Hex Altar #2
+# Safe Room #2 (Kaplica Azylu, deep east sector) - Chest + Medkit + Hex Altar #2 + burnt veins pact
 chest 40 4
 item  46 4 medkit
 hex_altar 43 6 rozdwojona_jazn
+hex_altar 44 6 wypalone_zyly
 
 # Infected Observation Ward (behind locked bulkhead 33,17) - Enemies, Pistol
 item  39 13 pistol 6
