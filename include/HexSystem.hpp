@@ -36,6 +36,7 @@ struct HexDeal {
     bool silentSteps = false;
     bool glassImmune = false;
     bool disablesFlashlight = false;
+    bool echolocationActive = false;
 };
 
 class HexSystem {

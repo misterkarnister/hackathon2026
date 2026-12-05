@@ -1388,7 +1388,7 @@ void UiSystem::renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH) {
 
     constexpr ControlRow kRows[] = {
         {"[W / A / S / D]", "Ruch postaci po kompleksie"},
-        {"[Kursor Myszy]", "Kierunek snopu latarki i celowanie"},
+        {"[Kursor Myszy]", "Celowanie i kierunek broni"},
         {"[E]", "Interakcja (Podnies / Notatka / Zamek / Skrzynia / Oltarz)"},
         {"[TAB]", "Menu Pauzy: Ekwipunek, EKG, Mapa, Notatnik"},
         {"[LPM]", "Atak bronia (Biala = cicha, Pistolet = glosny strzal)"},
@@ -1685,7 +1685,8 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
     } else if (s.visionConeCenterRad < -0.001f) {
         coneSide = " (lewa)";
     }
-    const char* lightSuffix = s.flashlightDisabled ? " [LATARKA ZGASLA]" : "";
+    const char* lightSuffix =
+        s.flashlightDisabled ? " [ECHOLOKACJA PASYWNA]" : "";
     std::snprintf(buf,
                   sizeof(buf),
                   "1. Widzenie: %.0f px  snop %.0f%%%s%s",
@@ -1977,7 +1978,7 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
                         1.4f,
                         ColorRGBA{165, 160, 150, 255},
                         "Nie zebrano jeszcze zadnych notatek.\n\n"
-                        "Oswietlaj pomieszczenia latarka i podnos jasne strony klawiszem [E].");
+                        "Baduj pomieszczenia latarka lub pasywna echolokacja i podnoś jasne strony klawiszem [E].");
         return;
     }
 
@@ -2105,7 +2106,7 @@ void UiSystem::renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& conten
     };
     constexpr Row kRows[] = {
         {"[W / A / S / D]", "Poruszanie sie postacia po kompleksie"},
-        {"[Mysz]", "Obrot snopu latarki i celowanie"},
+        {"[Mysz]", "Celowanie i kierunek broni"},
         {"[E]", "Interakcja z przedmiotami, notatkami, plakatami, zamkami i oltarzami"},
         {"[LPM]", "Atak wyekwipowana bronia"},
         {"[1 - 6 / Scroll]", "Szybka zmiana broni lub uzycie apteczki"},

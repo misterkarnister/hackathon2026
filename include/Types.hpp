@@ -88,6 +88,7 @@ struct PlayerHexBonuses {
     bool silentSteps = false;
     bool glassImmune = false;
     bool sixthSenseThroughWalls = false;
+    bool echolocationActive = false;
 };
 
 } // namespace hackathon

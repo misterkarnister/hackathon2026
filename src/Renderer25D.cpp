@@ -147,7 +147,9 @@ void Renderer25D::snapCamera(Vec2 worldPos) {
     cameraWorld_ = worldPos;
 }
 
-void Renderer25D::updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float deltaSeconds) {
+void Renderer25D::updateCamera(Vec2 playerWorldPos,
+                               Vec2 mouseScreenPos,
+                               float deltaSeconds) {
     if (renderer_ != nullptr) {
         SDL_GetRenderOutputSize(renderer_, &viewportWidth_, &viewportHeight_);
     }
@@ -174,7 +176,8 @@ void Renderer25D::updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float d
     const Vec2 mouseOffset = mouseScreenPos - screenCenter;
     const float maxRadius = std::max(1.0f, std::min(screenCenter.x, screenCenter.y));
     const float factor = std::clamp(mouseOffset.length() / maxRadius, 0.0f, 1.0f);
-    const Vec2 lookAhead = mouseOffset.normalized() * (factor * kCameraMaxLookAhead);
+    const Vec2 lookAhead =
+        mouseOffset.normalized() * (factor * kCameraMaxLookAhead);
 
     const Vec2 targetWorld = playerWorldPos + lookAhead;
     const float alpha = 1.0f - std::exp(-kCameraFollowSpeed * deltaSeconds);
@@ -217,9 +220,8 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
         return true;
     }
     if (player.senses().flashlightDisabled) {
-        // Without a working flashlight only the tiny personal circle reveals
-        // the world; everything else must be picked up by the Sixth Sense.
-        return dist <= 86.0f && room.hasLineOfSight(origin, targetWorldPos);
+        // Wypalone Zyly keeps a 224 px (3.5-tile) personal visibility circle.
+        return dist <= 224.0f && room.hasLineOfSight(origin, targetWorldPos);
     }
     if (dist > player.senses().visionRange) {
         return false;
@@ -2306,19 +2308,19 @@ void Renderer25D::renderLightingPass(const Room& room,
     SDL_RenderClear(renderer_);
 
     // Soft circular gradient around the player + warm inner core so player
-    // texture & nearby walls are always clearly visible. With the flashlight
-    // permanently burnt out the personal circle shrinks to a weak ember.
+    // texture and nearby walls stay readable. Wypalone Zyly keeps the standard
+    // disabled-flashlight personal visibility; echolocation adds contours only.
     const bool flashlightOff = player.senses().flashlightDisabled;
     const Vec2 playerBodyScreen =
         worldToScreen(Vec2{player.position().x, player.position().y - 20.0f});
     renderProceduralRadialGlow(
         playerBodyScreen,
-        flashlightOff ? 76.0f : kPlayerAuraRadius,
+        flashlightOff ? 224.0f : kPlayerAuraRadius,
         flashlightOff ? SDL_FColor{0.32f, 0.30f, 0.34f, 1.0f}
                       : SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
     renderProceduralRadialGlow(
         playerBodyScreen,
-        flashlightOff ? 34.0f : kPlayerCoreGlowRadius,
+        flashlightOff ? 92.0f : kPlayerCoreGlowRadius,
         flashlightOff ? SDL_FColor{0.28f, 0.22f, 0.20f, 1.0f}
                       : SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
 
@@ -2348,6 +2350,49 @@ void Renderer25D::renderLightingPass(const Room& room,
 
     SDL_SetRenderTarget(renderer_, nullptr);
     SDL_RenderTexture(renderer_, lightmapTexture_, nullptr, nullptr);
+}
+
+void Renderer25D::renderEcholocationPass(const Room& room,
+                                         const Player& player,
+                                         const SceneOverlayState& overlay) {
+    if (overlay.echolocationPulses == nullptr || overlay.echolocationPulses->empty()) {
+        return;
+    }
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+
+    constexpr int kSegments = 96;
+    std::array<SDL_FPoint, kSegments + 1> ringPoints{};
+
+    for (const auto& pulse : *overlay.echolocationPulses) {
+        const float progress =
+            1.0f - std::clamp(pulse.timer / std::max(0.001f, pulse.duration), 0.0f, 1.0f);
+        const float radius = pulse.maxRadius * progress;
+        const float fade = std::sin(progress * std::numbers::pi_v<float>);
+        const std::uint8_t alpha = static_cast<std::uint8_t>(fade * 190.0f);
+        const Vec2 originScreen = worldToScreen(pulse.originWorld);
+
+        for (int i = 0; i <= kSegments; ++i) {
+            const float angle =
+                (static_cast<float>(i) / static_cast<float>(kSegments)) *
+                2.0f * std::numbers::pi_v<float>;
+            const Vec2 dir{std::cos(angle), std::sin(angle)};
+            const float wallDistance =
+                room.raycastWallDistance(pulse.originWorld, dir, pulse.maxRadius);
+            const float visibleRadius = std::min(radius, wallDistance);
+            ringPoints[static_cast<std::size_t>(i)] = SDL_FPoint{
+                originScreen.x + std::cos(angle) * visibleRadius,
+                originScreen.y + std::sin(angle) * visibleRadius,
+            };
+        }
+
+        SDL_SetRenderDrawColor(renderer_, 210, 232, 232, alpha);
+        SDL_RenderLines(renderer_, ringPoints.data(), kSegments + 1);
+
+    }
+
+    (void)room;
+    (void)player;
 }
 
 void Renderer25D::renderNoiseRingsPass(const SceneOverlayState& overlay) {
@@ -2638,6 +2683,7 @@ void Renderer25D::renderScene(const Room& room,
     // Pass 4: Acoustic gunshot waves + Sixth Sense pulses ON TOP of darkness (no HUD bars!)
     renderNoiseRingsPass(overlay);
     renderSixthSensePass(overlay);
+    renderEcholocationPass(room, player, overlay);
     renderPostEffectsPass(player, overlay);
 
     if (!overlay.hideReticle) {

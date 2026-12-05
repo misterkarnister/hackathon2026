@@ -137,6 +137,11 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
             if (iss >> flag) {
                 current.disablesFlashlight = (flag != 0);
             }
+        } else if (key == "echolocation") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.echolocationActive = (flag != 0);
+            }
         } else if (key == "heal_on_kill") {
             iss >> current.healOnKill;
         }
@@ -225,13 +230,14 @@ void HexSystem::buildFallbackCatalog() {
     burntVeins.id = "wypalone_zyly";
     burntVeins.name = "Pakt Wypalonych Zyl";
     burntVeins.priceDescription =
-        "LATARKA GASNIE NA ZAWSZE (widzisz tylko maly krag wokol siebie)";
+        "LATARKA GASNIE NA ZAWSZE (automatyczna echolokacja co 3 sekundy)";
     burntVeins.boonDescription =
         "Predkosc +20%, bezszelestne kroki i pelna odpornosc na potluczone szklo";
     burntVeins.moveSpeedMultiplier = 1.20f;
     burntVeins.silentSteps = true;
     burntVeins.glassImmune = true;
     burntVeins.disablesFlashlight = true;
+    burntVeins.echolocationActive = true;
     catalog_.push_back(burntVeins);
 }
 

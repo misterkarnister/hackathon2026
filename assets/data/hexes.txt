@@ -63,10 +63,11 @@ hex_end
 
 hex_begin wypalone_zyly
 name Pakt Wypalonych Zyl
-price LATARKA GASNIE NA ZAWSZE (widzisz tylko maly krag wokol siebie)
+price LATARKA GASNIE NA ZAWSZE (automatyczna echolokacja co 3 sekundy)
 boon Predkosc +20%, bezszelestne kroki i pelna odpornosc na potluczone szklo
 speed_mult 1.20
 silent_steps 1
 glass_immune 1
 disable_flashlight 1
+echolocation 1
 hex_end

@@ -47,6 +47,13 @@ struct SixthSensePulseVfx {
     float duration = 1.30f;
 };
 
+struct EcholocationPulseVfx {
+    Vec2 originWorld{};
+    float maxRadius = 768.0f;
+    float timer = 0.0f;
+    float duration = 2.0f;
+};
+
 struct WorldPrompt {
     Vec2 worldPos{};
     std::string text;
@@ -57,6 +64,7 @@ struct SceneOverlayState {
     const std::vector<BulletTracerVfx>* bulletTracers = nullptr;
     const std::vector<NoiseRingVfx>* noiseRings = nullptr;
     const std::vector<SixthSensePulseVfx>* sixthSensePulses = nullptr;
+    const std::vector<EcholocationPulseVfx>* echolocationPulses = nullptr;
     const WorldPrompt* worldPrompt = nullptr;
     bool hideReticle = false;
 };
@@ -165,6 +173,9 @@ private:
                             int outputHeight);
     void renderNoiseRingsPass(const SceneOverlayState& overlay);
     void renderSixthSensePass(const SceneOverlayState& overlay);
+    void renderEcholocationPass(const Room& room,
+                                const Player& player,
+                                const SceneOverlayState& overlay);
     void renderPostEffectsPass(const Player& player, const SceneOverlayState& overlay);
     void renderProceduralRadialGlow(Vec2 center,
                                     float radius,

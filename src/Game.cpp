@@ -23,6 +23,9 @@ constexpr float kPistolNoiseRadius = 560.0f;
 constexpr float kGlassNoiseRadius = 300.0f;
 constexpr float kGlassStepCooldown = 2.0f;
 constexpr float kGlassDamage = 10.0f;
+constexpr float kEcholocationInterval = 3.0f;
+constexpr float kEcholocationDuration = 1.8f;
+constexpr float kEcholocationMaxRadius = 768.0f;
 constexpr float kBasePistolReloadSeconds = 0.90f;
 constexpr float kSixthSenseInterval = 1.45f;
 
@@ -131,6 +134,9 @@ void Game::restartRun() {
     bulletTracers_.clear();
     noiseRings_.clear();
     sixthSensePulses_.clear();
+    echolocationPulses_.clear();
+    echolocationTimer_ = 0.0f;
+    echolocationActiveLast_ = false;
     activeWorldPrompt_.reset();
     transientPromptTimer_ = 0.0f;
     stepSoundTimer_ = 0.0f;
@@ -563,6 +569,40 @@ void Game::updateMousePosition() {
     mouseRenderPos_ = Vec2{renderX, renderY};
 }
 
+void Game::updateEcholocation(float dt) {
+    const bool active = player_.hexBonuses().echolocationActive;
+
+    if (!active) {
+        echolocationActiveLast_ = false;
+        echolocationTimer_ = 0.0f;
+        echolocationPulses_.clear();
+        return;
+    }
+
+    if (!echolocationActiveLast_) {
+        echolocationPulses_.push_back(EcholocationPulseVfx{
+            player_.position(),
+            kEcholocationMaxRadius,
+            kEcholocationDuration,
+            kEcholocationDuration,
+        });
+        echolocationTimer_ = kEcholocationInterval;
+        echolocationActiveLast_ = true;
+        return;
+    }
+
+    echolocationTimer_ -= dt;
+    if (echolocationTimer_ <= 0.0f) {
+        echolocationPulses_.push_back(EcholocationPulseVfx{
+            player_.position(),
+            kEcholocationMaxRadius,
+            kEcholocationDuration,
+            kEcholocationDuration,
+        });
+        echolocationTimer_ = kEcholocationInterval;
+    }
+}
+
 void Game::updateVfx(float dt) {
     for (auto& slash : meleeSlashes_) {
         slash.timer -= dt;
@@ -585,6 +625,12 @@ void Game::updateVfx(float dt) {
     }
     std::erase_if(sixthSensePulses_,
                   [](const SixthSensePulseVfx& p) { return p.timer <= 0.0f; });
+
+    for (auto& pulse : echolocationPulses_) {
+        pulse.timer -= dt;
+    }
+    std::erase_if(echolocationPulses_,
+                  [](const EcholocationPulseVfx& p) { return p.timer <= 0.0f; });
 
     if (transientPromptTimer_ > 0.0f) {
         transientPromptTimer_ = std::max(0.0f, transientPromptTimer_ - dt);
@@ -914,6 +960,7 @@ void Game::update(double deltaSeconds) {
     dispatchGameplayEvents();
 
     worldMap_.updateVisitedZones(player_.position());
+    updateEcholocation(dt);
 
     // Update nearby enemies on the continuous map
     const float healthBeforeEnemies = player_.senses().health;
@@ -948,6 +995,7 @@ void Game::render() {
         &bulletTracers_,
         &noiseRings_,
         &sixthSensePulses_,
+        &echolocationPulses_,
         (!ui_.isBlockingGameplay() && activeWorldPrompt_.has_value())
             ? &(*activeWorldPrompt_)
             : nullptr,
