@@ -1,81 +1,74 @@
-# Collectible Lore & Puzzle Notes - "Wszystko ma swoja cene"
+# Collectible Lore, Posters & Wall Inscriptions - "Wszystko ma swoja cene"
 
 note_begin note_01
-title Notatka z Celi #09
-Obudziles sie w izolatce bez broni, a korytarze osrodka tona w absolutnej ciemnosci po awarii zasilania.
+title Zmieta kartka z Celi #09
+Obudziles sie w izolatce bez broni, a korytarze osrodka tona w ciemnosci po awarii zasilania.
 
-Wschodnia sluza prowadzaca na Oddzial Obserwacyjny jest zamknieta na klucz. Klucz oraz bron sluzbowa znajduja sie w Zbrojowni Ochrony na poludniu Holu Przyjec.
+Wschodnia sluza na Oddzial Obserwacyjny jest zamknieta. Klucz oraz bron sluzbowa leza w Zbrojowni Ochrony na poludniu Holu Przyjec.
 
-Zbrojownie chroni czterocyfrowy zamek szyfrowy. Ze wzgledu na procedury bezpieczenstwa dwie pierwsze cyfry kodu zapisal Stroz w swoim Azylu na polnocy, a dwie ostatnie trafily do pokoju Archiwum.
+Zbrojownie chroni czterocyfrowy zamek. Ze wzgledu na procedury bezpieczenstwa Stroz zapisal poczatek kodu w swoim Azylu na polnocy, a koncowke schowano w Archiwum na wschodzie Holu.
 note_end
 
 note_begin note_02
 title Dziennik Stroza (Azyl #1)
 Jesli to czytasz, schroniles sie w moim pokoju dyzurnym. Korzystaj ze Skrzyni Depozytowej, bo w kieszeniach uniesiesz najwyzej szesc przedmiotow.
 
-Pierwsza czesc kodu do Zbrojowni Ochrony to:  4 7 _ _
-
-Druga polowe ma szef zmiany w Archiwum (wschodnia wneka Holu Przyjec). Dopoki nie zdobedziesz broni ze Zbrojowni, pod zadnym pozorem nie otwieraj wschodniej sluzy!
+Pierwsze dwie cyfry kodu do Zbrojowni wydrapalem na tynku tutaj, w Azylu. Dopoki nie zdobedziesz broni, pod zadnym pozorem nie otwieraj wschodniej sluzy!
 note_end
 
 note_begin note_03
-title Raport Szefa Ochrony (Archiwum)
-Zmienilismy szyfr do Zbrojowni po nocnym incydencie na oddziale.
+title Notatka Technika (Generatorownia)
+Agregat podtrzymuje zasilanie tylko w zachodnim skrzydle, a boczne drzwi Zbrojowni sa podpiete pod ten sam zamek centralny co terminal w Holu Przyjec.
 
-Dwie ostatnie cyfry nowego kodu to:  _ _ 2 9
-
-Polacz je z poczatkiem kodu z dyzurki Stroza na polnocy i wpisz na terminalu przy poludniowych drzwiach, aby pobrac ekwipunek i Klucz do Oddzialu.
+Dokopalismy sie tu do czegos starszego niz ten osrodek - sieci kamiennych oltarzy. Naukowcy mysleli, ze oszukaja ich moc, ale kazdy pakt natychmiast pobiera swoja cene.
 note_end
 
 note_begin note_04
-title Protokol Oddzialu Obserwacyjnego
-Poza snopem latarki nie zobaczysz tu absolutnie nic - zaufaj swojemu Szostemu Zmyslowi. W ciszy wyczujesz ruch istot ukrytych w mroku jako czerwone pulsujace okregi.
-
-Uwazaj z pistoletem 9mm: jeden wystrzal niesie sie echem przez caly oddzial.
-
-Awaryjny kod do poludniowej sluzy Prosektorium:  8 1 0 5
-note_end
-
-note_begin note_05z8
-title Zapiski Rytualne Prosektorium
-Kompleks Echo-4 wybudowano wokol podziemnej sieci kamiennych oltarzy. Kazdy z nich przyjmuje tylko jedna przysiege - po wypiciu z czaszy ogien w kamieniu gasnie na zawsze.
-
-Wszystko ma swoja cene: sila odbiera wzrok, pewna reka ciazy w nogach, a przenikliwosc umyslu rodzi falszywe widma w ciemnosci.
-note_end
-
-note_begin note_06
-title Raport z Gornego Archiwum
-Pod pretekstem ewakuacji cywilnej sciagnelismy tu mieszkancow z rodzinami, ale obiektow badawczych wciaz brakuje. Laboratorium Chemiczne na wschodzie zostalo zamkniete po wycieku - jedyny klucz do jego sluzy lezy w Prosektorium, a w samym Laboratorium zamknieto karte dostepu do Krematorium.
-
-Generatorownia na poludnie od Celi Przebudzenia wciaz pracuje. Drzwi Zbrojowni od strony Generatorowni sa podpiete pod ten sam zamek centralny co terminal w Holu Przyjec.
-note_end
-
-note_begin note_07
-title Zapiski Laboratoryjne
-Ostatni Oltarz w glebi kompleksu nie ma juz bezpiecznej ofiary. Kto wypije z jego czaszy, odda czesc ciala, ale zyska dar, ktorego nie da sie zdobyc w zaden inny sposob.
-
-Nie ufaj pulsom, ktore widzisz bez latarki. Czesc z nich nie nalezy do zadnego czlowieka.
-note_end
-
-note_begin note_08
-title Notatka przy Generatorze
-Agregat podtrzymuje zasilanie tylko w zachodnim skrzydle. Reszta kompleksu gnije w ciemnosci.
-
-Jesli utkniesz przy zamknietych drzwiach Zbrojowni, wroc do Holu Przyjec i wpisz czterocyfrowy kod na terminalu.
-note_end
-
-note_begin note_09
-title Ostatni Wpis Operatora Piecow
-Zaspawalismy wrota ewakuacyjne w Krematorium od srodka, zeby to cos nie wydostalo sie na powierzchnie. Ten stwor wypil ze wszystkich czasz naraz, gdy wybuchl bunt.
-
-Nie rob halasu - on juz nie ma oczu, ale slyszy bicie serca z drugiego konca sali.
-note_end
-
-note_begin note_10
 title Instrukcja Terminalu Syreny
-Terminal alarmowy przy wejsciu na Oddzial uruchamia syrene ewakuacyjna w polnocnym szybie wentylacyjnym.
+Terminal przy wejsciu na Oddzial uruchamia syrene ewakuacyjna w polnocno-wschodnim rogu sali.
 
-Halas natychmiast odciagnie i zdezorientuje zwyklych zakazonych w korytarzach, pozwalajac przejsc bez marnowania amunicji.
+Halas natychmiast odciagnie i zdezorientuje zwyklych zakazonych, pozwalajac odczytac kod ze sciany bez marnowania amunicji.
 
-UWAGA: Ryk syreny niesie sie az do Krematorium i Sluzy Ewakuacyjnej - rozwscieczy i obudzi tamtejszego Straznika, ktory natychmiast wykryje kazdego wchodzacego do srodka.
+UWAGA: Ryk syreny niesie sie az do Krematorium - obudzi i rozwscieczy tamtejszego Straznika, ktory natychmiast wykryje kazdego wchodzacego do srodka.
 note_end
+
+note_begin note_05
+title Ostatni Raport z Laboratorium
+Zaspawalismy wrota ewakuacyjne w Krematorium od srodka, zeby Stroz nie wydostal sie na powierzchnie. Podczas buntu wypil ze wszystkich czasz naraz - stracil oczy, ale slyszy kazdy krok.
+
+Ostatni Oltarz tutaj nie ma juz bezpiecznej ofiary. Pamietaj tez: nie ufaj wszystkim czerwonym pulsom w ciemnosci - czesc z nich nie nalezy do ludzi.
+note_end
+
+poster_begin wall_code_armory_1
+title Cyfry wydrapane na scianie
+4 7
+poster_end
+
+poster_begin poster_armory_2
+title Grafik Zmian Ochrony
+Zmiana szyfru do Zbrojowni po nocnym incydencie na oddziale.
+Koncowka nowego kodu:  2 9
+poster_end
+
+poster_begin poster_evacuation
+title Plakat: Program Relokacji Echo-4
+BEZPIECZNY SCHRON DLA CIEBIE I TWOJEJ RODZINY.
+(Dolna czesc plakatu jest zerwana i zachlapana zaschnieta krwia)
+poster_end
+
+poster_begin poster_ward_silence
+title Tablica Ostrzegawcza Oddzialu
+STREFA IZOLACJI. ZAKAZ UZYWANIA BRONI PALNEJ.
+Obiekty sa slepe w mroku, ale natychmiast reaguja na wystrzaly i chrzest szkla pod butami.
+poster_end
+
+poster_begin wall_chapel_oath
+title Inskrypcja wyryta w kamieniu
+WSZYSTKO MA SWOJA CENE.
+Jedna czasza - jedna przysiega. Po wypiciu ogien w kamieniu gasnie na zawsze.
+poster_end
+
+poster_begin wall_code_morgue
+title Cyfry wymazane krwia na kafelkach
+8 1 0 5
+poster_end

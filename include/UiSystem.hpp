@@ -30,6 +30,7 @@ enum class UiMode : std::uint8_t {
     HexAltar,
     KeypadPuzzle,
     AlarmChoice,
+    DocumentInspect,
     EndingScreen,
 };
 
@@ -55,6 +56,8 @@ public:
 
     void togglePauseMenu();
     void openPauseMenuOnTab(MenuTab tab);
+    void openNotebookEntry(const Notebook& notebook, const std::string& documentId);
+    void openDocumentInspect(const Notebook& notebook, const std::string& documentId);
     void openChestStorage();
     void openHexAltar(InteractiveObject* altarProp);
     void openKeypadPuzzle(InteractiveObject* keypadProp);
@@ -153,6 +156,7 @@ private:
                              const HexSystem& hexSystem);
     void renderKeypadModal(SDL_Renderer* renderer, int viewW, int viewH);
     void renderAlarmChoiceModal(SDL_Renderer* renderer, int viewW, int viewH);
+    void renderDocumentInspect(SDL_Renderer* renderer, int viewW, int viewH);
     void renderEndingScreen(SDL_Renderer* renderer,
                             int viewW,
                             int viewH,
@@ -197,6 +201,8 @@ private:
     InteractiveObject* activeKeypad_ = nullptr;
     InteractiveObject* activeAlarm_ = nullptr;
     std::string keypadInput_;
+    std::string inspectTitle_;
+    std::string inspectContent_;
     bool restartRequested_ = false;
     bool quitRequested_ = false;
     bool alarmWavePending_ = false;

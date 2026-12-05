@@ -39,6 +39,13 @@ struct PendingNoteSpawn {
     std::string noteId;
 };
 
+struct PendingPosterSpawn {
+    int tileX = 0;
+    int tileY = 0;
+    std::string posterId;
+    PosterStyle style = PosterStyle::Paper;
+};
+
 struct PendingInteractiveSpawn {
     InteractiveKind kind = InteractiveKind::Chest;
     int tileX = 0;
@@ -107,6 +114,7 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
     doors_.clear();
     groundItems_.clear();
     groundNotes_.clear();
+    posters_.clear();
     decals_.clear();
     interactiveObjects_.clear();
     enemies_.clear();
@@ -120,6 +128,7 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
     std::vector<WorldDoor> configuredDoors;
     std::vector<PendingItemSpawn> pendingItems;
     std::vector<PendingNoteSpawn> pendingNotes;
+    std::vector<PendingPosterSpawn> pendingPosters;
     std::vector<PendingDecalSpawn> pendingDecals;
     std::vector<PendingInteractiveSpawn> pendingInteractives;
     std::vector<PendingEnemySpawn> pendingEnemies;
@@ -268,6 +277,34 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
             std::string noteId;
             if (iss >> tx >> ty >> noteId) {
                 pendingNotes.push_back(PendingNoteSpawn{tx, ty, std::move(noteId)});
+            }
+        } else if (keyword == "poster") {
+            int tx = 0;
+            int ty = 0;
+            std::string posterId;
+            if (iss >> tx >> ty >> posterId) {
+                PendingPosterSpawn spawn;
+                spawn.tileX = tx;
+                spawn.tileY = ty;
+                spawn.posterId = std::move(posterId);
+                spawn.style = PosterStyle::Paper;
+
+                std::string styleToken;
+                if (iss >> styleToken) {
+                    if (styleToken == "scratch") {
+                        spawn.style = PosterStyle::Scratch;
+                    } else if (styleToken == "blood") {
+                        spawn.style = PosterStyle::Blood;
+                    } else if (styleToken != "paper") {
+                        std::fprintf(stderr,
+                                     "[Room] Unknown poster style '%s' at (%d,%d) - "
+                                     "using paper\n",
+                                     styleToken.c_str(),
+                                     tx,
+                                     ty);
+                    }
+                }
+                pendingPosters.push_back(std::move(spawn));
             }
         } else if (keyword == "item") {
             int tx = 0;
@@ -435,6 +472,37 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
         });
     }
 
+    for (const auto& pending : pendingPosters) {
+        if (tileAt(pending.tileX, pending.tileY) != TileType::Wall) {
+            std::fprintf(stderr,
+                         "[Room] Poster '%s' at (%d,%d) is not on a wall tile - skipped\n",
+                         pending.posterId.c_str(),
+                         pending.tileX,
+                         pending.tileY);
+            continue;
+        }
+        if (tileAt(pending.tileX, pending.tileY + 1) != TileType::Floor) {
+            std::fprintf(stderr,
+                         "[Room] Poster '%s' at (%d,%d) has no visible south face - "
+                         "skipped\n",
+                         pending.posterId.c_str(),
+                         pending.tileX,
+                         pending.tileY);
+            continue;
+        }
+
+        WallPoster poster;
+        poster.id = pending.posterId;
+        poster.tileX = pending.tileX;
+        poster.tileY = pending.tileY;
+        poster.position = tileCenterWorld(pending.tileX, pending.tileY) +
+                          Vec2{0.0f, kTileSize * 0.5f};
+        poster.faceDx = 0;
+        poster.faceDy = 1;
+        poster.style = pending.style;
+        posters_.push_back(std::move(poster));
+    }
+
     for (const auto& pending : pendingDecals) {
         decals_.push_back(MapDecal{
             pending.kind,
@@ -510,6 +578,7 @@ void Room::buildFallbackRoom(const std::string& mapId) {
     doors_.clear();
     groundItems_.clear();
     groundNotes_.clear();
+    posters_.clear();
     decals_.clear();
     interactiveObjects_.clear();
     enemies_.clear();
@@ -883,6 +952,27 @@ std::string Room::takeGroundNote(std::size_t index) {
     return id;
 }
 
+const WallPoster* Room::findNearestPoster(Vec2 worldPos,
+                                          float maxInteractRadius) const {
+    const float maxSq = maxInteractRadius * maxInteractRadius;
+    float bestSq = maxSq;
+    const WallPoster* bestPoster = nullptr;
+
+    for (const auto& poster : posters_) {
+        // The visible face points south; require the player to stand on the
+        // floor below the wall so the poster cannot be read through the wall.
+        if (worldPos.y < poster.position.y - 4.0f) {
+            continue;
+        }
+        const float dSq = (poster.position - worldPos).lengthSquared();
+        if (dSq <= bestSq) {
+            bestSq = dSq;
+            bestPoster = &poster;
+        }
+    }
+    return bestPoster;
+}
+
 InteractiveObject* Room::findNearestInteractiveMutable(Vec2 worldPos,
                                                        float maxInteractRadius) {
     const float maxSq = maxInteractRadius * maxInteractRadius;
@@ -923,12 +1013,110 @@ const InteractiveObject* Room::findNearestInteractive(Vec2 worldPos,
     return bestObj;
 }
 
-void Room::emitNoise(Vec2 origin, float radius) {
+void Room::emitNoise(Vec2 origin, float radius, bool commonOnly) {
     for (auto& enemy : enemies_) {
-        if (enemy != nullptr && enemy->isAlive()) {
-            enemy->alertToNoise(origin, radius);
+        if (enemy == nullptr || !enemy->isAlive()) {
+            continue;
+        }
+        if (commonOnly && enemy->isBoss()) {
+            continue;
+        }
+        enemy->alertToNoise(origin, radius);
+    }
+}
+
+int Room::spawnEnemiesInZone(const std::string& zoneId,
+                             const std::string& kind,
+                             int count,
+                             Vec2 avoidWorld,
+                             float minAvoidDistance) {
+    if (count <= 0 || (kind != "common" && kind != "boss")) {
+        return 0;
+    }
+
+    const RoomZone* zone = nullptr;
+    for (const auto& candidate : zones_) {
+        if (candidate.id == zoneId) {
+            zone = &candidate;
+            break;
         }
     }
+    if (zone == nullptr) {
+        return 0;
+    }
+
+    const float avoidSq = minAvoidDistance * minAvoidDistance;
+    std::vector<Vec2> candidates;
+    for (int ty = zone->tileY; ty < zone->tileY + zone->tileH; ++ty) {
+        for (int tx = zone->tileX; tx < zone->tileX + zone->tileW; ++tx) {
+            if (tileAt(tx, ty) != TileType::Floor) {
+                continue;
+            }
+            const Vec2 pos = tileCenterWorld(tx, ty);
+            if (isSafeZoneAt(pos)) {
+                continue;
+            }
+            if ((pos - avoidWorld).lengthSquared() < avoidSq) {
+                continue;
+            }
+
+            bool nearExistingEnemy = false;
+            for (const auto& enemy : enemies_) {
+                if (enemy != nullptr && enemy->isAlive() &&
+                    (enemy->position() - pos).lengthSquared() < 90.0f * 90.0f) {
+                    nearExistingEnemy = true;
+                    break;
+                }
+            }
+            if (nearExistingEnemy) {
+                continue;
+            }
+            candidates.push_back(pos);
+        }
+    }
+
+    if (candidates.empty()) {
+        return 0;
+    }
+
+    std::vector<Vec2> chosen;
+    int spawned = 0;
+    auto trySpawn = [&](const Vec2& pos) {
+        if (spawned >= count) {
+            return;
+        }
+        if ((pos - avoidWorld).lengthSquared() < avoidSq) {
+            return;
+        }
+        for (const Vec2& existing : chosen) {
+            if ((existing - pos).lengthSquared() < 96.0f * 96.0f) {
+                return;
+            }
+        }
+
+        chosen.push_back(pos);
+        std::unique_ptr<Enemy> enemy;
+        if (kind == "boss") {
+            enemy = std::make_unique<BossEnemy>(pos);
+        } else {
+            enemy = std::make_unique<CommonEnemy>(pos);
+        }
+        // Newly spawned ambushers immediately investigate the disturbance.
+        enemy->alertToNoise(avoidWorld, 4000.0f);
+        enemies_.push_back(std::move(enemy));
+        ++spawned;
+    };
+
+    const int total = static_cast<int>(candidates.size());
+    const int step = std::max(1, total / std::max(1, count));
+    for (int i = 0; i < total && spawned < count; i += step) {
+        trySpawn(candidates[static_cast<std::size_t>(i)]);
+    }
+    for (int i = 0; i < total && spawned < count; ++i) {
+        trySpawn(candidates[static_cast<std::size_t>(i)]);
+    }
+
+    return spawned;
 }
 
 void Room::triggerAlarm(Vec2 lureWorldPos) {

@@ -60,7 +60,7 @@ struct AABB {
 
 struct PlayerSenses {
     static constexpr float kBaseVisionRange = 420.0f;
-    static constexpr float kBaseVisionHalfAngleRad = 0.68f;
+    static constexpr float kBaseVisionHalfAngleRad = 0.68f; //68 max 95
     static constexpr float kBaseMoveSpeed = 210.0f;
     static constexpr float kBaseMaxHealth = 100.0f;
     static constexpr float kBaseSixthSenseRange = 380.0f;

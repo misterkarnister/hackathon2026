@@ -46,6 +46,24 @@ bool pointInRect(Vec2 p, const SDL_FRect& r) {
     return p.x >= r.x && p.x <= (r.x + r.w) && p.y >= r.y && p.y <= (r.y + r.h);
 }
 
+std::string elideDebugText(const std::string& text, float maxWidth, float scale) {
+    const float charW =
+        static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) * scale;
+    if (charW <= 0.0f || maxWidth <= 0.0f) {
+        return text;
+    }
+
+    const std::size_t maxChars =
+        static_cast<std::size_t>(std::floor(maxWidth / charW));
+    if (text.size() <= maxChars) {
+        return text;
+    }
+    if (maxChars <= 3) {
+        return text.substr(0, maxChars);
+    }
+    return text.substr(0, maxChars - 2) + "..";
+}
+
 float evaluateEkgWave(float phase) {
     phase = phase - std::floor(phase);
     if (phase > 0.10f && phase < 0.18f) {
@@ -156,6 +174,35 @@ void UiSystem::openPauseMenuOnTab(MenuTab tab) {
     activeKeypad_ = nullptr;
     mode_ = UiMode::PauseMenu;
     activeTab_ = tab;
+    modalFeedback_.clear();
+}
+
+void UiSystem::openNotebookEntry(const Notebook& notebook,
+                                 const std::string& documentId) {
+    openPauseMenuOnTab(MenuTab::Notebook);
+
+    const auto& ids = notebook.collectedIds();
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        if (ids[i] == documentId) {
+            selectedNoteIndex_ = i;
+            break;
+        }
+    }
+}
+
+void UiSystem::openDocumentInspect(const Notebook& notebook,
+                                   const std::string& documentId) {
+    const NoteEntry* entry = notebook.findNote(documentId);
+    if (entry == nullptr) {
+        return;
+    }
+
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
+    activeAlarm_ = nullptr;
+    inspectTitle_ = entry->title;
+    inspectContent_ = entry->content;
+    mode_ = UiMode::DocumentInspect;
     modalFeedback_.clear();
 }
 
@@ -367,6 +414,20 @@ void UiSystem::handleEvent(const SDL_Event& event,
         }
     }
 
+    if (mode_ == UiMode::DocumentInspect) {
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+            const SDL_Keycode key = event.key.key;
+            if (key == SDLK_E || key == SDLK_ESCAPE || key == SDLK_TAB ||
+                key == SDLK_RETURN || key == SDLK_SPACE) {
+                closeAll();
+            }
+        } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                   event.button.button == SDL_BUTTON_LEFT) {
+            closeAll();
+        }
+        return;
+    }
+
     if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
         const SDL_Keycode key = event.key.key;
 
@@ -487,6 +548,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
             case UiMode::None:
             case UiMode::TitleIntro:
             case UiMode::EndingScreen:
+            case UiMode::DocumentInspect:
                 break;
         }
     }
@@ -1825,13 +1887,13 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
     const SDL_FRect leftPane{
         contentRect.x + 12.0f,
         contentRect.y + 12.0f,
-        320.0f,
+        420.0f,
         contentRect.h - 24.0f,
     };
     const SDL_FRect rightPane{
-        contentRect.x + 344.0f,
+        contentRect.x + 444.0f,
         contentRect.y + 12.0f,
-        contentRect.w - 356.0f,
+        contentRect.w - 456.0f,
         contentRect.h - 24.0f,
     };
 
@@ -1848,7 +1910,7 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
     char header[64]{};
     std::snprintf(header,
                   sizeof(header),
-                  "ZEBRANE STRONY (%zu / %zu)",
+                  "ZEBRANE DOKUMENTY (%zu / %zu)",
                   notebook.collectedIds().size(),
                   notebook.totalCatalogCount());
     drawText(renderer,
@@ -1914,12 +1976,14 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
             sel ? ColorRGBA{250, 232, 165, 255}
                 : (read ? ColorRGBA{150, 158, 172, 255}
                         : ColorRGBA{228, 214, 170, 255});
+        const std::string rowText =
+            elideDebugText(rowLabel, rowRect.w - 30.0f, 1.2f);
         drawText(renderer,
                  rowRect.x + 10.0f,
                  rowRect.y + 12.0f,
                  1.2f,
                  titleColor,
-                 rowLabel);
+                 rowText);
 
         if (!read) {
             const SDL_FRect unreadMarker{
@@ -1942,12 +2006,14 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
                       selectedNoteIndex_ + 1,
                       ids.size(),
                       activeNote->title.c_str());
+        const std::string headerText =
+            elideDebugText(noteHeader, rightPane.w - 48.0f, 1.75f);
         drawText(renderer,
                  rightPane.x + 24.0f,
                  rightPane.y + 22.0f,
                  1.75f,
                  ColorRGBA{244, 222, 162, 255},
-                 noteHeader);
+                 headerText);
 
         SDL_SetRenderDrawColor(renderer, 120, 102, 74, 255);
         SDL_RenderLine(renderer,
@@ -1993,7 +2059,7 @@ void UiSystem::renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& conten
     constexpr Row kRows[] = {
         {"[W / A / S / D]", "Poruszanie sie postacia po kompleksie"},
         {"[Mysz]", "Obrot snopu latarki i celowanie"},
-        {"[E]", "Interakcja z przedmiotami, notatkami, zamkami i oltarzami"},
+        {"[E]", "Interakcja z przedmiotami, notatkami, plakatami, zamkami i oltarzami"},
         {"[LPM]", "Atak wyekwipowana bronia"},
         {"[1 - 6 / Scroll]", "Szybka zmiana broni lub uzycie apteczki"},
         {"[R]", "Przeladowanie pistoletu z zapasowej amunicji"},
@@ -2481,6 +2547,54 @@ void UiSystem::renderAlarmChoiceModal(SDL_Renderer* renderer, int viewW, int vie
                      "[2] ZOSTAW W CISZY");
 }
 
+void UiSystem::renderDocumentInspect(SDL_Renderer* renderer, int viewW, int viewH) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 760.0f, 540.0f);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 20, 18, 15, 248);
+    SDL_RenderFillRect(renderer, &panel);
+    SDL_SetRenderDrawColor(renderer, 196, 166, 110, 255);
+    SDL_RenderRect(renderer, &panel);
+
+    drawText(renderer,
+             panel.x + 32.0f,
+             panel.y + 22.0f,
+             1.2f,
+             ColorRGBA{168, 158, 138, 255},
+             "ZNALEZISKO - PODGLAD");
+
+    drawWrappedText(renderer,
+                    panel.x + 32.0f,
+                    panel.y + 48.0f,
+                    panel.w - 64.0f,
+                    30.0f,
+                    1.8f,
+                    ColorRGBA{244, 222, 162, 255},
+                    inspectTitle_);
+
+    SDL_SetRenderDrawColor(renderer, 120, 102, 74, 255);
+    SDL_RenderLine(renderer,
+                   panel.x + 32.0f,
+                   panel.y + 96.0f,
+                   panel.x + panel.w - 32.0f,
+                   panel.y + 96.0f);
+
+    (void)drawWrappedText(renderer,
+                          panel.x + 32.0f,
+                          panel.y + 116.0f,
+                          panel.w - 64.0f,
+                          24.0f,
+                          1.35f,
+                          ColorRGBA{228, 222, 208, 255},
+                          inspectContent_);
+
+    drawCenteredText(renderer,
+                     panel.x + panel.w * 0.5f,
+                     panel.y + panel.h - 34.0f,
+                     1.25f,
+                     ColorRGBA{175, 185, 205, 255},
+                     "[E] / [ESC] ZAMKNIJ");
+}
+
 void UiSystem::renderEndingScreen(SDL_Renderer* renderer,
                                   int viewW,
                                   int viewH,
@@ -2691,6 +2805,9 @@ void UiSystem::render(SDL_Renderer* renderer,
             break;
         case UiMode::AlarmChoice:
             renderAlarmChoiceModal(renderer, viewW, viewH);
+            break;
+        case UiMode::DocumentInspect:
+            renderDocumentInspect(renderer, viewW, viewH);
             break;
         case UiMode::None:
         case UiMode::TitleIntro:

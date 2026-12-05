@@ -1,15 +1,25 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
 
 namespace hackathon {
 
+enum class DocumentKind : std::uint8_t {
+    Note = 0,
+    Poster,
+};
+
 struct NoteEntry {
     std::string id;
     std::string title;
     std::string content;
+
+    // Posters/wall inscriptions are parsed into the same catalog so they can
+    // be inspected, but only Note entries are collected in the Notebook.
+    DocumentKind kind = DocumentKind::Note;
 };
 
 class Notebook {
@@ -29,7 +39,9 @@ public:
     [[nodiscard]] const std::vector<std::string>& collectedIds() const {
         return collectedIds_;
     }
-    [[nodiscard]] std::size_t totalCatalogCount() const { return catalog_.size(); }
+    // Only collectible notes count toward the Notebook progress; posters and
+    // wall inscriptions live in the catalog for inspection but are not listed.
+    [[nodiscard]] std::size_t totalCatalogCount() const;
 
 private:
     std::vector<NoteEntry> catalog_;

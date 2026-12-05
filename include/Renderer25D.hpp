@@ -14,6 +14,7 @@ namespace hackathon {
 
 class AssetManager;
 class Enemy;
+class Notebook;
 class Player;
 class Texture;
 
@@ -73,6 +74,7 @@ public:
 
     void snapCamera(Vec2 worldPos);
     void updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float deltaSeconds);
+    void triggerCameraShake(float magnitude, float duration);
 
     [[nodiscard]] Vec2 worldToScreen(Vec2 worldPos) const;
     [[nodiscard]] Vec2 screenToWorld(Vec2 screenPos) const;
@@ -84,6 +86,7 @@ public:
     void renderScene(const Room& room,
                      const Player& player,
                      const AssetManager& assets,
+                     const Notebook& notebook,
                      Vec2 mouseScreenPos,
                      const SceneOverlayState& overlay);
 
@@ -138,9 +141,14 @@ private:
                            int minTy,
                            int maxTy);
     void renderCorpsesItemsAndNotesPass(const Room& room, const AssetManager& assets);
-    void renderWallBlock(const Room& room, const AssetManager& assets, int tx, int ty);
+    void renderWallBlock(const Room& room,
+                         const AssetManager& assets,
+                         const Notebook& notebook,
+                         int tx,
+                         int ty);
     void renderWallFrontDetails(const Room& room,
                                 const AssetManager& assets,
+                                const Notebook& notebook,
                                 int tx,
                                 int ty,
                                 const SDL_FRect& frontRect);
@@ -186,6 +194,11 @@ private:
     int lightmapHeight_ = 0;
 
     Vec2 cameraWorld_{0.0f, 0.0f};
+    Vec2 cameraShakeOffset_{0.0f, 0.0f};
+    float cameraShakeMagnitude_ = 0.0f;
+    float cameraShakeDuration_ = 0.0f;
+    float cameraShakeTimer_ = 0.0f;
+    float cameraShakePhase_ = 0.0f;
     int viewportWidth_ = 1280;
     int viewportHeight_ = 720;
 

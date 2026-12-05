@@ -6,18 +6,22 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 
 namespace hackathon {
 
 namespace {
 constexpr float kItemPickupRadius = 52.0f;
 constexpr float kNotePickupRadius = 52.0f;
+constexpr float kPosterInteractRadius = 96.0f;
 constexpr float kInteractiveRadius = 68.0f;
 constexpr float kDoorInteractRadius = 68.0f;
 constexpr float kMeleeCooldownSeconds = 0.42f;
 constexpr float kPistolCooldownSeconds = 0.32f;
 constexpr float kMeleeRustleRadius = 55.0f;
 constexpr float kPistolNoiseRadius = 560.0f;
+constexpr float kGlassNoiseRadius = 300.0f;
+constexpr float kGlassStepCooldown = 2.0f;
 constexpr float kSixthSenseInterval = 1.45f;
 
 std::uint32_t nextRandom(std::uint32_t& state) {
@@ -129,6 +133,11 @@ void Game::restartRun() {
     transientPromptTimer_ = 0.0f;
     stepSoundTimer_ = 0.0f;
     lastSelectedSlot_ = 0;
+
+    eventQueue_.clear();
+    glassCooldowns_.clear();
+    lastPlayerTileKey_ = -1;
+    departmentKeyEventFired_ = false;
 
     loadWorldMap();
 }
@@ -337,7 +346,19 @@ void Game::handleInteractKey() {
         }
     }
 
-    // 3. Collectible lore notes -> adds to Notebook and opens Notebook tab for reading
+    // 3. Wall posters/inscriptions -> inspection window (not a Notebook entry)
+    if (const WallPoster* poster =
+            worldMap_.findNearestPoster(player_.position(), kPosterInteractRadius);
+        poster != nullptr) {
+        const Vec2 posterPos = poster->position;
+        const std::string posterId = poster->id;
+        queueGameplayEvent(GameplayEvent::poster(posterPos, posterId));
+        dispatchGameplayEvents();
+        ui_.openDocumentInspect(notebook_, posterId);
+        return;
+    }
+
+    // 4. Collectible lore notes -> adds to Notebook and opens Notebook tab for reading
     if (const auto noteIdx =
             worldMap_.findNearestGroundNote(player_.position(), kNotePickupRadius);
         noteIdx.has_value()) {
@@ -347,15 +368,19 @@ void Game::handleInteractKey() {
         return;
     }
 
-    // 4. Ground items
+    // 5. Ground items
     if (const auto nearestIdx =
             worldMap_.findNearestGroundItem(player_.position(), kItemPickupRadius);
         nearestIdx.has_value()) {
         const Vec2 itemPos = worldMap_.groundItems()[*nearestIdx].position;
         ItemInstance& candidate =
             const_cast<ItemInstance&>(worldMap_.groundItems()[*nearestIdx].item);
+        const std::string pickedKeyId = candidate.keyId;
         if (player_.inventory().transferIn(candidate)) {
             (void)worldMap_.takeGroundItem(*nearestIdx);
+            if (!pickedKeyId.empty()) {
+                queueGameplayEvent(GameplayEvent::key(itemPos, pickedKeyId));
+            }
             if (const auto eq = player_.inventory().equippedSlot(); eq.has_value()) {
                 lastSelectedSlot_ = *eq;
             }
@@ -561,6 +586,124 @@ void Game::updateVfx(float dt) {
     }
 }
 
+void Game::updateGlassTraps(float dt) {
+    for (auto it = glassCooldowns_.begin(); it != glassCooldowns_.end();) {
+        it->second -= dt;
+        if (it->second <= 0.0f) {
+            it = glassCooldowns_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    if (!player_.isAlive()) {
+        lastPlayerTileKey_ = -1;
+        return;
+    }
+
+    const int tx = static_cast<int>(
+        std::floor(player_.position().x / Room::kTileSize));
+    const int ty = static_cast<int>(
+        std::floor(player_.position().y / Room::kTileSize));
+    const int tileKey = ty * worldMap_.width() + tx;
+
+    if (tileKey == lastPlayerTileKey_) {
+        return;
+    }
+    lastPlayerTileKey_ = tileKey;
+
+    if (glassCooldowns_.find(tileKey) != glassCooldowns_.end()) {
+        return;
+    }
+
+    bool hasBrokenGlass = false;
+    for (const auto& decal : worldMap_.decals()) {
+        if (decal.kind == DecalKind::BrokenGlass && decal.tileX == tx &&
+            decal.tileY == ty) {
+            hasBrokenGlass = true;
+            break;
+        }
+    }
+    if (!hasBrokenGlass) {
+        return;
+    }
+
+    glassCooldowns_[tileKey] = kGlassStepCooldown;
+    queueGameplayEvent(GameplayEvent::glass(
+        worldMap_.tileCenterWorld(tx, ty), kGlassNoiseRadius));
+}
+
+void Game::queueGameplayEvent(GameplayEvent event) {
+    eventQueue_.push_back(std::move(event));
+}
+
+void Game::dispatchGameplayEvents() {
+    for (const auto& event : eventQueue_) {
+        switch (event.type) {
+            case GameplayEventType::GlassStepped:
+                handleGlassStep(event);
+                break;
+            case GameplayEventType::KeyPickedUp:
+                handleKeyPickedUp(event);
+                break;
+            case GameplayEventType::PosterRead:
+                handlePosterRead(event);
+                break;
+        }
+    }
+    eventQueue_.clear();
+}
+
+void Game::handleGlassStep(const GameplayEvent& event) {
+    worldMap_.emitNoise(event.position, event.radius, true);
+    noiseRings_.push_back(NoiseRingVfx{
+        event.position,
+        event.radius,
+        0.45f,
+        0.45f,
+    });
+    transientPromptText_ = "[Szklo peka pod stopami!]";
+    transientPromptPos_ = event.position;
+    transientPromptTimer_ = 1.1f;
+    onGlassStep(event.position);
+}
+
+void Game::handleKeyPickedUp(const GameplayEvent& event) {
+    if (event.subjectId != "klucz_oddzial" || departmentKeyEventFired_) {
+        return;
+    }
+    departmentKeyEventFired_ = true;
+
+    const int spawned = worldMap_.spawnEnemiesInZone(
+        "zone_reception", "common", 2, player_.position(), 220.0f);
+    if (spawned > 0) {
+        transientPromptText_ = "[W oddali otwiera sie sluza... slyszysz kroki]";
+        transientPromptPos_ = player_.position();
+        transientPromptTimer_ = 2.5f;
+        renderer25d_.triggerCameraShake(5.0f, 0.5f);
+    }
+    onDepartmentKeyPickedUp(event.subjectId);
+}
+
+void Game::handlePosterRead(const GameplayEvent& event) {
+    onPosterRead(event.subjectId);
+}
+
+void Game::onGlassStep(Vec2 position) {
+    (void)position;
+    // TODO(audio): audio_.playSfx("glass_step", 0.8f);
+}
+
+void Game::onDepartmentKeyPickedUp(const std::string& keyId) {
+    (void)keyId;
+    // TODO(audio): distant bulkhead metal + approaching footsteps.
+}
+
+void Game::onPosterRead(const std::string& posterId) {
+    (void)posterId;
+    // TODO(audio): paper rustle.
+}
+
 void Game::updateSixthSense(float dt) {
     if (!player_.isAlive()) {
         return;
@@ -685,6 +828,16 @@ void Game::updateWorldPrompt() {
         return;
     }
 
+    if (const WallPoster* poster =
+            worldMap_.findNearestPoster(player_.position(), kPosterInteractRadius);
+        poster != nullptr) {
+        activeWorldPrompt_ = WorldPrompt{
+            poster->position,
+            poster->style == PosterStyle::Paper ? "[E] Plakat" : "[E] Zbadaj",
+        };
+        return;
+    }
+
     if (const auto noteIdx =
             worldMap_.findNearestGroundNote(player_.position(), kNotePickupRadius);
         noteIdx.has_value()) {
@@ -729,6 +882,9 @@ void Game::update(double deltaSeconds) {
         stepSoundTimer_ = std::min(stepSoundTimer_, 0.08f);
     }
 
+    updateGlassTraps(dt);
+    dispatchGameplayEvents();
+
     worldMap_.updateVisitedZones(player_.position());
 
     // Update nearby enemies on the continuous map
@@ -770,7 +926,8 @@ void Game::render() {
         ui_.isBlockingGameplay(),
     };
 
-    renderer25d_.renderScene(worldMap_, player_, assets_, mouseRenderPos_, overlay);
+    renderer25d_.renderScene(
+        worldMap_, player_, assets_, notebook_, mouseRenderPos_, overlay);
 
     if (ui_.isBlockingGameplay()) {
         ui_.render(renderer_, assets_, player_, worldMap_, hexSystem_, notebook_);

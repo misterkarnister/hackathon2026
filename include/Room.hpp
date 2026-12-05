@@ -106,6 +106,25 @@ struct GroundNote {
     std::string noteId;
 };
 
+enum class PosterStyle : std::uint8_t {
+    Paper = 0, // Printed sheet pinned to the wall (default)
+    Scratch,   // Dry plaster scratched with a code/word
+    Blood,     // Digits or letters smeared in dried blood
+};
+
+// A lore document pinned to a visible wall face. Only south-facing wall faces
+// (wall tile with a floor tile directly below) are supported by the 2.5D
+// renderer, so faceDy is always +1 for spawned posters.
+struct WallPoster {
+    std::string id;
+    int tileX = 0;
+    int tileY = 0;
+    Vec2 position{}; // Interaction anchor on the wall/floor boundary
+    int faceDx = 0;
+    int faceDy = 1;
+    PosterStyle style = PosterStyle::Paper;
+};
+
 enum class DecalKind : std::uint8_t {
     BloodPool = 0,
     BloodDrag,
@@ -196,6 +215,11 @@ public:
         float maxPickupRadius) const;
     std::string takeGroundNote(std::size_t index);
 
+    // Wall posters (lore documents bound to visible wall faces)
+    [[nodiscard]] const std::vector<WallPoster>& posters() const { return posters_; }
+    [[nodiscard]] const WallPoster* findNearestPoster(Vec2 worldPos,
+                                                      float maxInteractRadius) const;
+
     // Interactive props (Chest, Single-Hex Altar, Keypad)
     [[nodiscard]] const std::vector<InteractiveObject>& interactiveObjects() const {
         return interactiveObjects_;
@@ -213,7 +237,16 @@ public:
     }
     [[nodiscard]] std::vector<std::unique_ptr<Enemy>>& enemies() { return enemies_; }
 
-    void emitNoise(Vec2 origin, float radius);
+    // Spawns up to `count` enemies of `kind` on free floor tiles inside a zone.
+    // Returns the number actually spawned.
+    int spawnEnemiesInZone(const std::string& zoneId,
+                           const std::string& kind,
+                           int count,
+                           Vec2 avoidWorld,
+                           float minAvoidDistance = 220.0f);
+
+    // When commonOnly is true, bosses ignore the noise (used by glass traps).
+    void emitNoise(Vec2 origin, float radius, bool commonOnly = false);
 
     [[nodiscard]] bool alarmTriggered() const { return alarmTriggered_; }
     void triggerAlarm(Vec2 lureWorldPos);
@@ -232,6 +265,7 @@ private:
     std::vector<WorldDoor> doors_;
     std::vector<GroundItem> groundItems_;
     std::vector<GroundNote> groundNotes_;
+    std::vector<WallPoster> posters_;
     std::vector<MapDecal> decals_;
     std::vector<InteractiveObject> interactiveObjects_;
     std::vector<std::unique_ptr<Enemy>> enemies_;
