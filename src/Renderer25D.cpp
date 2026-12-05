@@ -2,6 +2,7 @@
 
 #include "AssetManager.hpp"
 #include "Enemy.hpp"
+#include "Notebook.hpp"
 #include "Player.hpp"
 #include "Room.hpp"
 
@@ -9,9 +10,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <sstream>
 
 namespace hackathon {
 
@@ -20,6 +23,77 @@ constexpr float kCameraFollowSpeed = 8.5f;
 constexpr float kCameraMaxLookAhead = 46.0f;
 constexpr float kPlayerAuraRadius = 104.0f;
 constexpr float kPlayerCoreGlowRadius = 52.0f;
+
+std::string firstContentLine(const std::string& content) {
+    std::size_t pos = 0;
+    while (pos <= content.size()) {
+        const std::size_t breakPos = content.find('\n', pos);
+        const std::size_t lineEnd =
+            (breakPos == std::string::npos) ? content.size() : breakPos;
+
+        std::size_t first = pos;
+        while (first < lineEnd &&
+               (content[first] == ' ' || content[first] == '\t' ||
+                content[first] == '\r')) {
+            ++first;
+        }
+        std::size_t last = lineEnd;
+        while (last > first &&
+               (content[last - 1] == ' ' || content[last - 1] == '\t' ||
+                content[last - 1] == '\r')) {
+            --last;
+        }
+        if (last > first) {
+            return content.substr(first, last - first);
+        }
+
+        if (breakPos == std::string::npos) {
+            break;
+        }
+        pos = breakPos + 1;
+    }
+    return {};
+}
+
+// Wall inscriptions reuse the first content line from the Notebook catalog:
+// numeric codes are compacted ("4 7 _ _" -> "47__"), word-like inscriptions
+// keep a single short word that fits the wall face.
+std::string posterWallGlyph(const Notebook& notebook, const std::string& posterId) {
+    const NoteEntry* entry = notebook.findNote(posterId);
+    if (entry == nullptr) {
+        return {};
+    }
+
+    const std::string line = firstContentLine(entry->content);
+    if (line.empty()) {
+        return {};
+    }
+
+    bool codeLike = true;
+    std::string compact;
+    for (const char c : line) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (std::isdigit(uc) != 0 || c == '_') {
+            compact.push_back(c);
+        } else if (c == ' ' || c == '\t' || c == '.' || c == '-' || c == '/' ||
+                   c == ':') {
+            continue;
+        } else {
+            codeLike = false;
+            break;
+        }
+    }
+    if (codeLike && !compact.empty()) {
+        compact.resize(std::min<std::size_t>(compact.size(), 8));
+        return compact;
+    }
+
+    std::istringstream words(line);
+    std::string word;
+    words >> word;
+    word.resize(std::min<std::size_t>(word.size(), 8));
+    return word;
+}
 
 const char* enemyFacingKey(EnemyFacing facing) {
     switch (facing) {
@@ -78,6 +152,21 @@ void Renderer25D::updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float d
         SDL_GetRenderOutputSize(renderer_, &viewportWidth_, &viewportHeight_);
     }
 
+    if (cameraShakeTimer_ > 0.0f) {
+        cameraShakeTimer_ = std::max(0.0f, cameraShakeTimer_ - deltaSeconds);
+        cameraShakePhase_ += deltaSeconds * 47.0f;
+        const float ratio = (cameraShakeDuration_ > 0.0f)
+                                ? (cameraShakeTimer_ / cameraShakeDuration_)
+                                : 0.0f;
+        const float amplitude = cameraShakeMagnitude_ * ratio;
+        cameraShakeOffset_ = Vec2{
+            std::sin(cameraShakePhase_ * 1.7f) * amplitude,
+            std::cos(cameraShakePhase_ * 2.3f) * amplitude,
+        };
+    } else {
+        cameraShakeOffset_ = Vec2{0.0f, 0.0f};
+    }
+
     const Vec2 screenCenter{
         static_cast<float>(viewportWidth_) * 0.5f,
         static_cast<float>(viewportHeight_) * 0.5f,
@@ -92,10 +181,22 @@ void Renderer25D::updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float d
     cameraWorld_ += (targetWorld - cameraWorld_) * alpha;
 }
 
+void Renderer25D::triggerCameraShake(float magnitude, float duration) {
+    if (magnitude <= 0.0f || duration <= 0.0f) {
+        return;
+    }
+    cameraShakeMagnitude_ = magnitude;
+    cameraShakeDuration_ = duration;
+    cameraShakeTimer_ = duration;
+    cameraShakePhase_ = 0.0f;
+}
+
 Vec2 Renderer25D::worldToScreen(Vec2 worldPos) const {
     return Vec2{
-        worldPos.x - cameraWorld_.x + static_cast<float>(viewportWidth_) * 0.5f,
-        worldPos.y - cameraWorld_.y + static_cast<float>(viewportHeight_) * 0.5f,
+        worldPos.x - cameraWorld_.x + cameraShakeOffset_.x +
+            static_cast<float>(viewportWidth_) * 0.5f,
+        worldPos.y - cameraWorld_.y + cameraShakeOffset_.y +
+            static_cast<float>(viewportHeight_) * 0.5f,
     };
 }
 
@@ -1176,6 +1277,7 @@ void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
 
 void Renderer25D::renderWallBlock(const Room& room,
                                   const AssetManager& assets,
+                                  const Notebook& notebook,
                                   int tx,
                                   int ty) {
     constexpr float tileSize = Room::kTileSize;
@@ -1239,7 +1341,7 @@ void Renderer25D::renderWallBlock(const Room& room,
         SDL_SetRenderDrawColor(renderer_, 16, 18, 26, hasFrontTex ? 155 : 255);
         SDL_RenderFillRect(renderer_, &baseboard);
 
-        renderWallFrontDetails(room, assets, tx, ty, frontRect);
+        renderWallFrontDetails(room, assets, notebook, tx, ty, frontRect);
     }
 
     const SDL_FRect roofRect{
@@ -1292,6 +1394,7 @@ void Renderer25D::renderWallBlock(const Room& room,
 
 void Renderer25D::renderWallFrontDetails(const Room& room,
                                          const AssetManager& assets,
+                                         const Notebook& notebook,
                                          int tx,
                                          int ty,
                                          const SDL_FRect& frontRect) {
@@ -1351,6 +1454,176 @@ void Renderer25D::renderWallFrontDetails(const Room& room,
             };
             SDL_SetRenderDrawColor(renderer_, 22, 52, 26, 170);
             SDL_RenderFillRect(renderer_, &mossLobeB);
+        }
+    }
+
+    for (const auto& poster : room.posters()) {
+        if (poster.tileX != tx || poster.tileY != ty || poster.faceDy != 1) {
+            continue;
+        }
+
+        if (poster.style == PosterStyle::Paper) {
+            constexpr float kPaperWidth = 30.0f;
+            const SDL_FRect paper{
+                frontRect.x + (frontRect.w - kPaperWidth) * 0.5f,
+                frontRect.y + 7.0f,
+                kPaperWidth,
+                frontRect.h - 14.0f,
+            };
+            const SDL_FRect frame{
+                paper.x - 2.0f,
+                paper.y - 2.0f,
+                paper.w + 4.0f,
+                paper.h + 4.0f,
+            };
+
+            SDL_SetRenderDrawColor(renderer_, 20, 18, 16, 235);
+            SDL_RenderFillRect(renderer_, &frame);
+            SDL_SetRenderDrawColor(renderer_, 208, 198, 172, 250);
+            SDL_RenderFillRect(renderer_, &paper);
+
+            const SDL_FRect headerStrip{paper.x, paper.y, paper.w, 6.0f};
+            SDL_SetRenderDrawColor(renderer_, 128, 32, 30, 240);
+            SDL_RenderFillRect(renderer_, &headerStrip);
+
+            SDL_SetRenderDrawColor(renderer_, 58, 50, 42, 210);
+            for (int line = 0; line < 5; ++line) {
+                const float lineWidth =
+                    paper.w - 8.0f - static_cast<float>((line * 5) % 7);
+                const SDL_FRect textLine{
+                    paper.x + 4.0f,
+                    paper.y + 11.0f + static_cast<float>(line) * 4.0f,
+                    lineWidth,
+                    1.6f,
+                };
+                SDL_RenderFillRect(renderer_, &textLine);
+            }
+
+            const SDL_FRect eye{
+                paper.x + paper.w - 9.0f,
+                paper.y + paper.h - 9.0f,
+                5.0f,
+                4.0f,
+            };
+            SDL_SetRenderDrawColor(renderer_, 96, 24, 22, 220);
+            SDL_RenderFillRect(renderer_, &eye);
+            const SDL_FRect pupil{eye.x + 1.5f, eye.y + 1.0f, 2.0f, 2.0f};
+            SDL_SetRenderDrawColor(renderer_, 220, 206, 176, 230);
+            SDL_RenderFillRect(renderer_, &pupil);
+            continue;
+        }
+
+        const bool blood = (poster.style == PosterStyle::Blood);
+        const std::string glyph = posterWallGlyph(notebook, poster.id);
+        const unsigned int hash =
+            static_cast<unsigned int>(poster.tileX) * 73856093u ^
+            static_cast<unsigned int>(poster.tileY) * 19349663u;
+
+        // Both scratch and blood inscriptions sit directly on the wall texture.
+
+        if (!glyph.empty()) {
+            const float maxTextWidth = frontRect.w - 12.0f;
+            const float textScale = std::clamp(
+                maxTextWidth / (static_cast<float>(glyph.size()) * 8.0f),
+                0.58f,
+                1.30f);
+            const float textWidth =
+                static_cast<float>(glyph.size()) * 8.0f * textScale;
+            const float textX = frontRect.x + (frontRect.w - textWidth) * 0.5f;
+            const float textY = frontRect.y + frontRect.h - 21.0f;
+
+            if (blood) {
+                // Dried blood: #5c0000 shadow, #8a0303 core, no background box.
+                drawScaledText(textX + 1.2f,
+                               textY + 0.8f,
+                               textScale,
+                               ColorRGBA{92, 0, 0, 205},
+                               glyph);
+                drawScaledText(textX - 0.9f,
+                               textY - 0.4f,
+                               textScale,
+                               ColorRGBA{110, 2, 2, 140},
+                               glyph);
+                drawScaledText(textX,
+                               textY,
+                               textScale,
+                               ColorRGBA{138, 3, 3, 225},
+                               glyph);
+
+                for (int i = 0; i < 3; ++i) {
+                    const float dripX =
+                        textX + static_cast<float>(i) * (textWidth / 3.0f) + 2.0f;
+                    const float dripH =
+                        4.0f + static_cast<float>(
+                                   (hash + static_cast<unsigned int>(i) * 7u) % 8u);
+                    const SDL_FRect drip{dripX, textY + 7.0f, 1.6f, dripH};
+                    SDL_SetRenderDrawColor(renderer_, 92, 0, 0, 195);
+                    SDL_RenderFillRect(renderer_, &drip);
+                }
+            } else {
+                drawScaledText(textX + 0.7f,
+                               textY + 0.7f,
+                               textScale,
+                               ColorRGBA{24, 26, 30, 150},
+                               glyph);
+                drawScaledText(textX,
+                               textY,
+                               textScale,
+                               ColorRGBA{206, 206, 196, 205},
+                               glyph);
+            }
+            continue;
+        }
+
+        // Fallback when the catalog is missing: generic marks on the lower edge.
+        if (blood) {
+            const float cx = frontRect.x + frontRect.w * 0.5f;
+            const float baseY = frontRect.y + frontRect.h - 18.0f;
+
+            // Irregular smears instead of a solid background rectangle.
+            SDL_SetRenderDrawColor(renderer_, 138, 3, 3, 165);
+            for (int i = 0; i < 3; ++i) {
+                const float smearW =
+                    10.0f + static_cast<float>(
+                                (hash + static_cast<unsigned int>(i) * 13u) % 18u);
+                const float smearX =
+                    cx - smearW * 0.5f + static_cast<float>((i % 2) * 4 - 2);
+                const float smearY = baseY + static_cast<float>(i) * 2.4f;
+                SDL_RenderLine(renderer_,
+                               smearX,
+                               smearY,
+                               smearX + smearW,
+                               smearY + (i == 1 ? -1.0f : 1.0f));
+            }
+
+            for (int i = 0; i < 4; ++i) {
+                const float dripH =
+                    6.0f + static_cast<float>(
+                               (hash + static_cast<unsigned int>(i) * 5u) % 7u);
+                const SDL_FRect drip{
+                    cx - 12.0f + static_cast<float>(i) * 7.0f,
+                    frontRect.y + frontRect.h - 16.0f,
+                    1.5f,
+                    dripH,
+                };
+                SDL_SetRenderDrawColor(renderer_, 92, 0, 0, 195);
+                SDL_RenderFillRect(renderer_, &drip);
+            }
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 200, 200, 190, 170);
+            for (int i = 0; i < 4; ++i) {
+                const float x =
+                    frontRect.x + 12.0f + static_cast<float>(i) * 10.0f;
+                const float jag = static_cast<float>(
+                                      (hash + static_cast<unsigned int>(i) * 11u) %
+                                      4u) -
+                                  1.5f;
+                SDL_RenderLine(renderer_,
+                               x,
+                               frontRect.y + frontRect.h - 20.0f,
+                               x + jag,
+                               frontRect.y + frontRect.h - 9.0f);
+            }
         }
     }
 
@@ -2203,6 +2476,7 @@ void Renderer25D::renderReticle(Vec2 mouseScreenPos) {
 void Renderer25D::renderScene(const Room& room,
                               const Player& player,
                               const AssetManager& assets,
+                              const Notebook& notebook,
                               Vec2 mouseScreenPos,
                               const SceneOverlayState& overlay) {
     if (renderer_ == nullptr) {
@@ -2315,7 +2589,7 @@ void Renderer25D::renderScene(const Room& room,
     for (const auto& item : renderQueue_) {
         switch (item.kind) {
             case RenderKind::Wall:
-                renderWallBlock(room, assets, item.tileX, item.tileY);
+                renderWallBlock(room, assets, notebook, item.tileX, item.tileY);
                 break;
             case RenderKind::ClosedDoor:
                 if (item.door != nullptr) {

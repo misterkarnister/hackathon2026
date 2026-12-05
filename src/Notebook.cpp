@@ -35,33 +35,35 @@ bool Notebook::loadCatalog(const std::filesystem::path& filePath) {
 
     catalog_.clear();
     NoteEntry current{};
-    bool inNote = false;
+    bool inDocument = false;
 
     std::string rawLine;
     while (std::getline(file, rawLine)) {
         rawLine = stripCr(std::move(rawLine));
         const std::string trimmed = trim(rawLine);
 
-        if (!inNote) {
+        if (!inDocument) {
             if (trimmed.empty() || trimmed[0] == '#') {
                 continue;
             }
             std::istringstream iss(trimmed);
             std::string kw;
             iss >> kw;
-            if (kw == "note_begin") {
+            if (kw == "note_begin" || kw == "poster_begin") {
                 current = NoteEntry{};
+                current.kind = (kw == "poster_begin") ? DocumentKind::Poster
+                                                      : DocumentKind::Note;
                 iss >> current.id;
-                inNote = !current.id.empty();
+                inDocument = !current.id.empty();
             }
             continue;
         }
 
-        if (trimmed == "note_end") {
+        if (trimmed == "note_end" || trimmed == "poster_end") {
             if (!current.id.empty()) {
                 catalog_.push_back(std::move(current));
             }
-            inNote = false;
+            inDocument = false;
             continue;
         }
 
@@ -101,11 +103,20 @@ void Notebook::resetCollected() {
 }
 
 bool Notebook::collectNote(const std::string& noteId) {
-    if (findNote(noteId) == nullptr || isCollected(noteId)) {
+    const NoteEntry* entry = findNote(noteId);
+    // Posters are inspectable but never become Notebook entries.
+    if (entry == nullptr || entry->kind != DocumentKind::Note || isCollected(noteId)) {
         return false;
     }
     collectedIds_.push_back(noteId);
     return true;
+}
+
+std::size_t Notebook::totalCatalogCount() const {
+    return static_cast<std::size_t>(std::count_if(
+        catalog_.begin(),
+        catalog_.end(),
+        [](const NoteEntry& entry) { return entry.kind == DocumentKind::Note; }));
 }
 
 void Notebook::markRead(const std::string& noteId) {

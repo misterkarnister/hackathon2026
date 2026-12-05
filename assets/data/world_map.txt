@@ -76,25 +76,23 @@ door_key  44 31 klucz_krematorium Sluza Krematorium - wymagany klucz
 keypad 21 22 4729 armory_lock Zamek Szyfrowy Zbrojowni
 keypad 41 22 8105 morgue_lock Terminal Prosektorium
 
-# Starting Cell (Cela Przebudzenia) - Hex Altar #1 (trial pact at spawn)
+# Starting Cell (Cela Przebudzenia) - Hex Altar #1 (trial pact at spawn) + Intro Note
 hex_altar 9 15 pakt_proby
+note  6 15 note_01
 
-# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Intro Clue Note + Hex Altar (eye-loss pact)
+# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Keeper Journal + Hex Altar (eye-loss pact)
 chest 5 4
 item  11 4 medkit
 note  8 6 note_02
 hex_altar 11 7 utracone_oko
 
-# Gorne Archiwum - clue note and light supplies, no enemies
+# Gorne Archiwum - light supplies, no enemies
 item  27 6 ammo 6
-note  24 4 note_06
 
-# Starting Cell, Reception & Archive - notes and light supplies only, no enemies
+# Starting Cell, Reception & Archive - light supplies only, no enemies
 # Test weapons next to the spawn point so both armed character sheets can be checked.
 item 5 16 knife
 item 7 18 pistol 6
-note  6 15 note_01
-note  29 14 note_03
 item  28 20 ammo 6
 
 # Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key
@@ -102,10 +100,10 @@ item 18 29 melee_pipe 10
 item 23 29 key klucz_oddzial Klucz do Oddzialu
 item 17 31 ammo 8
 
-# Generatorownia (hostile side branch south of the cell) - loot and danger
+# Generatorownia (hostile side branch south of the cell) - loot, technician note and danger
 item 4 27 medkit
 item 11 33 ammo 6
-note 5 30 note_08
+note 5 30 note_03
 enemy 3 31 common
 enemy 10 26 common
 
@@ -114,20 +112,19 @@ chest 40 4
 item  46 4 medkit
 hex_altar 43 6 rozdwojona_jazn
 
-# Infected Observation Ward (behind locked bulkhead 33,17) - Enemies, Pistol, Notes
+# Infected Observation Ward (behind locked bulkhead 33,17) - Enemies, Pistol
 item  39 13 pistol 6
 item  50 20 ammo 8
-note  44 13 note_04
 enemy 42 15 common
 enemy 49 16 common
 enemy 39 18 common
 enemy 48 21 common
 enemy 45 19 common
 
-# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4 + Crematorium Key
+# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4 + Crematorium Key + Final Report
 item  61 18 ammo 10
 item  60 17 key klucz_krematorium Klucz do Krematorium
-note  57 14 note_07
+note  57 14 note_05
 hex_altar 59 20 krwawe_szklo
 enemy 58 16 common
 enemy 61 13 common
@@ -137,7 +134,6 @@ enemy 56 19 common
 item  30 29 ammo 12
 item  41 33 medkit
 item  29 33 key klucz_lab Klucz Laboratoryjny
-note  36 32 note_05
 hex_altar 42 30 olowiane_nogi
 enemy 31 31 common
 enemy 39 28 common
@@ -147,17 +143,24 @@ enemy 33 34 common
 # Crematorium (past the Morgue / Laboratory) - final hostile wing
 item 47 29 ammo 8
 item 55 33 medkit
-note 53 34 note_09
 enemy 48 30 common
 enemy 54 33 common
 
 # Butterfly Effect: Alarm Siren Terminal in Ward entrance (lures common enemies to NE corner 51,11)
 alarm_terminal 38 15 51 11
-note 38 16 note_10
+note 38 16 note_04
 
 # Final Guardian Boss + Evacuation Exit Door in Crematorium
 enemy 52 31 boss
 exit_door 56 31
+
+# Wall posters (poster <tx> <ty> <posterId> [paper|scratch|blood]); must sit on a '#' wall with floor below
+poster 11 1 wall_code_armory_1 scratch
+poster 29 11 poster_armory_2
+poster 21 11 poster_evacuation
+poster 38 10 poster_ward_silence
+poster 41 1 wall_chapel_oath scratch
+poster 48 10 wall_code_morgue blood
 
 # Environmental Storytelling Decals (purely visual, non-blocking; Safe Room #1 kept clean)
 decal 4 15 papers 15 1.0

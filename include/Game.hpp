@@ -2,6 +2,7 @@
 
 #include "AssetManager.hpp"
 #include "AudioManager.hpp"
+#include "GameplayEvent.hpp"
 #include "HexSystem.hpp"
 #include "Notebook.hpp"
 #include "Player.hpp"
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace hackathon {
@@ -46,8 +48,20 @@ private:
     void update(double deltaSeconds);
     void updateVfx(float dt);
     void updateSixthSense(float dt);
+    void updateGlassTraps(float dt);
     void updateWorldPrompt();
     void render();
+
+    void queueGameplayEvent(GameplayEvent event);
+    void dispatchGameplayEvents();
+    void handleGlassStep(const GameplayEvent& event);
+    void handleKeyPickedUp(const GameplayEvent& event);
+    void handlePosterRead(const GameplayEvent& event);
+
+    // Audio hooks intentionally empty until SFX assets are wired.
+    void onGlassStep(Vec2 position);
+    void onDepartmentKeyPickedUp(const std::string& keyId);
+    void onPosterRead(const std::string& posterId);
 
     void handleInteractKey();
     void performPrimaryAttack();
@@ -79,6 +93,11 @@ private:
     std::string transientPromptText_;
     Vec2 transientPromptPos_{};
     float transientPromptTimer_ = 0.0f;
+
+    std::vector<GameplayEvent> eventQueue_;
+    std::unordered_map<int, float> glassCooldowns_;
+    int lastPlayerTileKey_ = -1;
+    bool departmentKeyEventFired_ = false;
 
     float sixthSenseTimer_ = 0.75f;
     float stepSoundTimer_ = 0.0f;
