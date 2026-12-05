@@ -107,8 +107,13 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
 
     const Vec2 dir = toTarget * (1.0f / dist);
     const Vec2 aim = player.aimDirection();
-    const float cosAngle = dir.x * aim.x + dir.y * aim.y;
-    if (cosAngle < std::cos(kFlashlightHalfAngleRad)) {
+    const float dot = dir.x * aim.x + dir.y * aim.y;
+    const float cross = aim.x * dir.y - aim.y * dir.x;
+    const float relativeAngle = std::atan2(cross, dot);
+    const float coneCenter = player.senses().visionConeCenterRad;
+    const float halfAngle = player.senses().visionHalfAngleRad;
+    if (relativeAngle < coneCenter - halfAngle ||
+        relativeAngle > coneCenter + halfAngle) {
         return false;
     }
 
@@ -1095,12 +1100,14 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
     const Vec2 originWorld = player.flashlightOriginWorld();
     const Vec2 originScreen = worldToScreen(originWorld);
     const float aimRad = player.aimAngleRadians();
+    const float halfAngleRad = player.senses().visionHalfAngleRad;
+    const float coneCenterRad = player.senses().visionConeCenterRad;
     const float maxRange = player.senses().visionRange * 1.08f;
 
     std::array<float, kRays + 1> clippedRanges{};
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const Vec2 rayDir{std::cos(rayAngle), std::sin(rayAngle)};
 
         const float hitDist =
@@ -1118,7 +1125,7 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
 
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const float r = clippedRanges[static_cast<std::size_t>(i)];
         const float midR = std::min(r * 0.82f, maxRange * 0.74f);
 
@@ -1146,7 +1153,7 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
     const SDL_FColor zeroColor{0.0f, 0.0f, 0.0f, 0.0f};
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const float r = clippedRanges[static_cast<std::size_t>(i)];
         const float vCoord = (u + 1.0f) * 0.5f;
 

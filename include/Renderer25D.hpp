@@ -62,8 +62,6 @@ struct SceneOverlayState {
 
 class Renderer25D {
 public:
-    static constexpr float kFlashlightHalfAngleRad = 0.68f; // ~39 deg half-cone (wider beam)
-
     Renderer25D() = default;
     ~Renderer25D();
 
