@@ -121,6 +121,7 @@ bool Game::loadWorldMap() {
     player_.setPosition(worldMap_.defaultSpawnWorld());
     player_.recalculateHexEffects(hexSystem_);
     worldMap_.updateVisitedZones(player_.position());
+    renderer25d_.clearFogOfWar();
     renderer25d_.snapCamera(player_.position());
 
     SDL_SetWindowTitle(window_, "Wszystko ma swoja cene");
