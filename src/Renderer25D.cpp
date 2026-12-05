@@ -107,8 +107,13 @@ bool Renderer25D::isPointInFlashlightCone(const Room& room,
 
     const Vec2 dir = toTarget * (1.0f / dist);
     const Vec2 aim = player.aimDirection();
-    const float cosAngle = dir.x * aim.x + dir.y * aim.y;
-    if (cosAngle < std::cos(kFlashlightHalfAngleRad)) {
+    const float dot = dir.x * aim.x + dir.y * aim.y;
+    const float cross = aim.x * dir.y - aim.y * dir.x;
+    const float relativeAngle = std::atan2(cross, dot);
+    const float coneCenter = player.senses().visionConeCenterRad;
+    const float halfAngle = player.senses().visionHalfAngleRad;
+    if (relativeAngle < coneCenter - halfAngle ||
+        relativeAngle > coneCenter + halfAngle) {
         return false;
     }
 
@@ -792,15 +797,13 @@ void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
 void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets) {
     const Vec2 feetScreen = worldToScreen(player.position());
 
-    const SDL_FRect shadowRect{
-        feetScreen.x - 24.0f,
-        feetScreen.y - 8.5f,
-        48.0f,
-        17.0f,
-    };
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 5, 7, 12, 150);
-    SDL_RenderFillRect(renderer_, &shadowRect);
+    renderEllipseShadow(Vec2{feetScreen.x, feetScreen.y - 2.0f},
+                        26.0f,
+                        13.0f,
+                        SDL_FColor{5.0f / 255.0f,
+                                   7.0f / 255.0f,
+                                   12.0f / 255.0f,
+                                   150.0f / 255.0f});
 
     // Hero frames are 64x64 with the body occupying roughly 34x52 px and the feet at
     // y ~= 60. Draw them at 96x96 so the walk cycle keeps its aspect ratio, then
@@ -1040,6 +1043,74 @@ void Renderer25D::renderProceduralRadialGlow(Vec2 center,
                        kSegments * 9);
 }
 
+void Renderer25D::renderEllipseShadow(Vec2 center,
+                                      float radiusX,
+                                      float radiusY,
+                                      SDL_FColor innerColor) {
+    constexpr int kSegments = 28;
+    constexpr float kMidScale = 0.6f;
+
+    // Soft-edged ellipse: opaque core -> translucent mid ring -> feathered edge.
+    SDL_Vertex vertices[1 + (kSegments + 1) * 2]{};
+    int indices[kSegments * 9]{};
+
+    vertices[0].position = SDL_FPoint{center.x, center.y};
+    vertices[0].color = innerColor;
+
+    const SDL_FColor midColor{
+        innerColor.r,
+        innerColor.g,
+        innerColor.b,
+        innerColor.a * 0.55f,
+    };
+    const SDL_FColor outerColor{innerColor.r, innerColor.g, innerColor.b, 0.0f};
+
+    const int outerBase = 1 + (kSegments + 1);
+    for (int i = 0; i <= kSegments; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kSegments);
+        const float angle = t * 2.0f * std::numbers::pi_v<float>;
+        const float cs = std::cos(angle);
+        const float sn = std::sin(angle);
+
+        vertices[1 + i].position = SDL_FPoint{
+            center.x + cs * radiusX * kMidScale,
+            center.y + sn * radiusY * kMidScale,
+        };
+        vertices[1 + i].color = midColor;
+
+        vertices[outerBase + i].position =
+            SDL_FPoint{center.x + cs * radiusX, center.y + sn * radiusY};
+        vertices[outerBase + i].color = outerColor;
+    }
+
+    for (int i = 0; i < kSegments; ++i) {
+        const int mA = 1 + i;
+        const int mB = 1 + i + 1;
+        const int oA = outerBase + i;
+        const int oB = outerBase + i + 1;
+
+        indices[i * 9 + 0] = 0;
+        indices[i * 9 + 1] = mA;
+        indices[i * 9 + 2] = mB;
+
+        indices[i * 9 + 3] = mA;
+        indices[i * 9 + 4] = oA;
+        indices[i * 9 + 5] = oB;
+
+        indices[i * 9 + 6] = mA;
+        indices[i * 9 + 7] = oB;
+        indices[i * 9 + 8] = mB;
+    }
+
+    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer_,
+                       nullptr,
+                       vertices,
+                       1 + (kSegments + 1) * 2,
+                       indices,
+                       kSegments * 9);
+}
+
 void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
                                                   const Player& player,
                                                   const Texture* optionalConeTex) {
@@ -1047,12 +1118,14 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
     const Vec2 originWorld = player.flashlightOriginWorld();
     const Vec2 originScreen = worldToScreen(originWorld);
     const float aimRad = player.aimAngleRadians();
+    const float halfAngleRad = player.senses().visionHalfAngleRad;
+    const float coneCenterRad = player.senses().visionConeCenterRad;
     const float maxRange = player.senses().visionRange * 1.08f;
 
     std::array<float, kRays + 1> clippedRanges{};
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const Vec2 rayDir{std::cos(rayAngle), std::sin(rayAngle)};
 
         const float hitDist =
@@ -1070,7 +1143,7 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
 
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const float r = clippedRanges[static_cast<std::size_t>(i)];
         const float midR = std::min(r * 0.82f, maxRange * 0.74f);
 
@@ -1098,7 +1171,7 @@ void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
     const SDL_FColor zeroColor{0.0f, 0.0f, 0.0f, 0.0f};
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + coneCenterRad + u * halfAngleRad;
         const float r = clippedRanges[static_cast<std::size_t>(i)];
         const float vCoord = (u + 1.0f) * 0.5f;
 

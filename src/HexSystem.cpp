@@ -75,6 +75,17 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
             current.boonDescription = trim(rest);
         } else if (key == "vision_mult") {
             iss >> current.visionMultiplier;
+        } else if (key == "fov_mult") {
+            iss >> current.visionFovMultiplier;
+        } else if (key == "fov_keep_half") {
+            std::string side;
+            if (iss >> side) {
+                if (side == "right") {
+                    current.visionFovKeepHalf = 1;
+                } else if (side == "left") {
+                    current.visionFovKeepHalf = -1;
+                }
+            }
         } else if (key == "speed_mult") {
             iss >> current.moveSpeedMultiplier;
         } else if (key == "max_hp_delta") {
@@ -118,15 +129,16 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
 void HexSystem::buildFallbackCatalog() {
     catalog_.clear();
 
-    HexDeal fury;
-    fury.id = "slepa_furia";
-    fury.name = "Pakt Slepej Furii";
-    fury.priceDescription = "WIDZENIE -38% (krotszy zasieg latarki)";
-    fury.boonDescription = "Bron biala +80% obrazen i 2x mniejsze zuzycie";
-    fury.visionMultiplier = 0.62f;
-    fury.meleeDamageMultiplier = 1.80f;
-    fury.meleeReinforced = true;
-    catalog_.push_back(fury);
+    HexDeal lostEye;
+    lostEye.id = "utracone_oko";
+    lostEye.name = "Pakt Utraconego Oka";
+    lostEye.priceDescription = "POLE WIDZENIA -50% (wycieta lewa polowa snopa)";
+    lostEye.boonDescription = "Bron biala +100% obrazen i 2x mniejsze zuzycie";
+    lostEye.visionFovMultiplier = 0.50f;
+    lostEye.visionFovKeepHalf = 1;
+    lostEye.meleeDamageMultiplier = 2.00f;
+    lostEye.meleeReinforced = true;
+    catalog_.push_back(lostEye);
 
     HexDeal leadFeet;
     leadFeet.id = "olowiane_nogi";
@@ -157,6 +169,19 @@ void HexSystem::buildFallbackCatalog() {
     splitMind.causesHallucinations = true;
     splitMind.healOnKill = 14.0f;
     catalog_.push_back(splitMind);
+
+    HexDeal trial;
+    trial.id = "pakt_proby";
+    trial.name = "Pakt Proby";
+    trial.priceDescription = "ZDROWIE -15 Max HP (oslabienie ciala)";
+    trial.boonDescription =
+        "Widzenie +20%, Predkosc +15%, Szosty Zmysl +25% i +5 HP za zabicie";
+    trial.maxHealthDelta = -15.0f;
+    trial.visionMultiplier = 1.20f;
+    trial.moveSpeedMultiplier = 1.15f;
+    trial.sixthSenseMultiplier = 1.25f;
+    trial.healOnKill = 5.0f;
+    catalog_.push_back(trial);
 }
 
 void HexSystem::resetActiveHexes() {

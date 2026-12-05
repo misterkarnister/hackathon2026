@@ -3,7 +3,8 @@
 # North-West: Starting Cell, Azyl Stroza (safe), Gorny Archiwum, Reception/Archive.
 # South-West: Armory (code 4729), Generatorownia (hostile side branch).
 # East: Locked Observation Ward (ward key), Kaplica Azylu (safe), Laboratory (lab key),
-#       Prosektorium (code 8105) and Crematorium. Four Hex altars, one per pact.
+#       Prosektorium (code 8105) and Crematorium. Five Hex altars (four pacts +
+#       the trial pact in the starting cell).
 
 name Kompleks Badawczy Echo-4
 
@@ -74,10 +75,14 @@ door_key  54 16 klucz_lab Laboratorium - wymagany klucz
 keypad 21 22 4729 armory_lock Zamek Szyfrowy Zbrojowni
 keypad 41 22 8105 morgue_lock Terminal Prosektorium
 
-# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Intro Clue Note, NO Hex Altar
+# Starting Cell (Cela Przebudzenia) - Hex Altar #1 (trial pact at spawn)
+hex_altar 9 15 pakt_proby
+
+# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Intro Clue Note + Hex Altar (eye-loss pact)
 chest 5 4
 item  11 4 medkit
 note  8 6 note_02
+hex_altar 11 7 utracone_oko
 
 # Gorne Archiwum - clue note and light supplies, no enemies
 item  27 6 ammo 6
@@ -91,11 +96,10 @@ note  20 14 note_01
 note  29 14 note_03
 item  28 20 ammo 6
 
-# Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key + Hex Altar #1
+# Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key
 item 18 29 melee_pipe 10
 item 23 29 key klucz_oddzial Klucz do Oddzialu
 item 17 31 ammo 8
-hex_altar 22 32 slepa_furia
 
 # Generatorownia (hostile side branch south of the cell) - loot and danger
 item 4 27 medkit
