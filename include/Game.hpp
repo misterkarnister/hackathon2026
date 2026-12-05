@@ -50,6 +50,7 @@ private:
     void updateSixthSense(float dt);
     void updateGlassTraps(float dt);
     void updateWorldPrompt();
+    void updateMusic(float dt);
     void render();
 
     void queueGameplayEvent(GameplayEvent event);
@@ -101,6 +102,7 @@ private:
 
     float sixthSenseTimer_ = 0.75f;
     float stepSoundTimer_ = 0.0f;
+    float monsterMusicTimer_ = 0.0f;
     std::uint32_t rngState_ = 0x9E3779B9u;
 
     Vec2 mouseRenderPos_{640.0f, 360.0f};

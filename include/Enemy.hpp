@@ -59,10 +59,12 @@ public:
     [[nodiscard]] bool isDying() const { return !isAlive() && deathAnimTimer_ > 0.0f; }
     [[nodiscard]] EnemyState state() const { return state_; }
     [[nodiscard]] EnemyAnimation animation() const;
+    [[nodiscard]] bool isAttacking() const { return isAlive() && attackAnimTimer_ > 0.0f; }
     [[nodiscard]] EnemyFacing facing() const { return facing_; }
     [[nodiscard]] int animationFrame() const { return animationFrame_; }
     [[nodiscard]] int attackVariant() const { return attackVariant_; }
     [[nodiscard]] Vec2 position() const { return position_; }
+    [[nodiscard]] Vec2 homePosition() const { return homePosition_; }
     [[nodiscard]] float health() const { return health_; }
     [[nodiscard]] float maxHealth() const { return maxHealth_; }
     [[nodiscard]] float hitFlashRatio() const;

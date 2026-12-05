@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL_audio.h>
+#include <SDL3_mixer/SDL_mixer.h>
 
 #include <string>
 #include <unordered_map>
@@ -22,8 +23,15 @@ public:
     void update();
 
     void loadSound(const std::string& key, const std::string& path);
+    void loadMusic(const std::string& key, const std::string& path);
     void playSfx(const std::string& key, float volume = 1.0f);
     void playAmbient(const std::string& key, float volume = 0.35f);
+
+    // Starts looping music for the given key. Re-calling with the key that is
+    // already playing only updates its volume, so it is safe to call every frame.
+    void playMusic(const std::string& key, float volume = 0.45f);
+    void stopMusic();
+    [[nodiscard]] const std::string& activeMusicKey() const { return activeMusicKey_; }
 
 private:
     struct SoundClip {
@@ -44,6 +52,13 @@ private:
     SDL_AudioStream* ambientStream_ = nullptr;
     std::string activeAmbientKey_;
     float ambientVolume_ = 0.35f;
+
+    bool mixerInitialized_ = false;
+    MIX_Mixer* mixer_ = nullptr;
+    MIX_Track* musicTrack_ = nullptr;
+    std::unordered_map<std::string, MIX_Audio*> musicClips_;
+    std::string activeMusicKey_;
+    float activeMusicVolume_ = 0.45f;
 };
 
 } // namespace hackathon

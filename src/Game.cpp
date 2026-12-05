@@ -82,7 +82,10 @@ bool Game::init(const char* title, int width, int height) {
     audio_.loadSound("alarm", assets_.resolvePathUtf8("audio/alarm.wav"));
     audio_.loadSound("keypad", assets_.resolvePathUtf8("audio/keypad.wav"));
     audio_.loadSound("hurt", assets_.resolvePathUtf8("audio/hurt.wav"));
-    audio_.playAmbient("ambient", 0.35f);
+    audio_.loadMusic("music_bg", assets_.resolvePathUtf8("audio/bg.mp3"));
+    audio_.loadMusic("music_monster", assets_.resolvePathUtf8("audio/monster.mp3"));
+    audio_.loadMusic("music_boss", assets_.resolvePathUtf8("audio/boss.mp3"));
+    audio_.playMusic("music_bg", 0.35f);
 
     if (!renderer25d_.init(renderer_)) {
         shutdown();
@@ -132,6 +135,7 @@ void Game::restartRun() {
     activeWorldPrompt_.reset();
     transientPromptTimer_ = 0.0f;
     stepSoundTimer_ = 0.0f;
+    monsterMusicTimer_ = 0.0f;
     lastSelectedSlot_ = 0;
 
     eventQueue_.clear();
@@ -140,6 +144,7 @@ void Game::restartRun() {
     departmentKeyEventFired_ = false;
 
     loadWorldMap();
+    audio_.playMusic("music_bg", 0.35f);
 }
 
 void Game::run() {
@@ -854,6 +859,55 @@ void Game::updateWorldPrompt() {
     }
 }
 
+void Game::updateMusic(float dt) {
+    if (monsterMusicTimer_ > 0.0f) {
+        monsterMusicTimer_ = std::max(0.0f, monsterMusicTimer_ - dt);
+    }
+
+    const bool playerAlive = player_.isAlive();
+    const RoomZone* playerZone =
+        playerAlive ? worldMap_.findZoneAt(player_.position()) : nullptr;
+
+    bool bossFight = false;
+    bool monsterThreat = false;
+    constexpr float kMonsterMusicHoldSeconds = 2.0f;
+
+    for (const auto& enemyPtr : worldMap_.enemies()) {
+        if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
+            continue;
+        }
+
+        if (enemyPtr->isBoss()) {
+            // Boss music only while the player is in the boss arena (the room
+            // the boss was placed in), never from a neighbouring room.
+            const RoomZone* bossZone = worldMap_.findZoneAt(enemyPtr->homePosition());
+            if (playerZone != nullptr && bossZone != nullptr && playerZone == bossZone) {
+                bossFight = true;
+            }
+        } else if (enemyPtr->isAttacking() || enemyPtr->state() == EnemyState::Chasing) {
+            // A common enemy has spotted the player and is actively coming for
+            // them (or is already biting).
+            monsterThreat = true;
+        }
+    }
+
+    if (monsterThreat) {
+        monsterMusicTimer_ = kMonsterMusicHoldSeconds;
+    }
+
+    if (!playerAlive) {
+        return;
+    }
+
+    if (bossFight) {
+        audio_.playMusic("music_boss", 0.45f);
+    } else if (monsterMusicTimer_ > 0.0f) {
+        audio_.playMusic("music_monster", 0.45f);
+    } else {
+        audio_.playMusic("music_bg", 0.35f);
+    }
+}
+
 void Game::update(double deltaSeconds) {
     const float dt = static_cast<float>(deltaSeconds);
 
@@ -907,6 +961,7 @@ void Game::update(double deltaSeconds) {
         audio_.playSfx("hurt", 0.90f);
     }
 
+    updateMusic(dt);
     updateSixthSense(dt);
     updateWorldPrompt();
 

@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <filesystem>
@@ -45,10 +46,56 @@ bool AudioManager::init() {
 
     audioAvailable_ = true;
     initialized_ = true;
+
+    // SDL_mixer handles the streaming/looping background music (MP3 and friends).
+    if (MIX_Init()) {
+        mixerInitialized_ = true;
+        mixer_ = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        if (mixer_ == nullptr) {
+            std::fprintf(stderr,
+                         "[AudioManager] Warning: MIX_CreateMixerDevice failed: %s\n",
+                         SDL_GetError());
+            MIX_Quit();
+            mixerInitialized_ = false;
+        } else {
+            musicTrack_ = MIX_CreateTrack(mixer_);
+            if (musicTrack_ == nullptr) {
+                std::fprintf(stderr,
+                             "[AudioManager] Warning: MIX_CreateTrack failed: %s\n",
+                             SDL_GetError());
+            }
+        }
+    } else {
+        std::fprintf(stderr,
+                     "[AudioManager] Warning: MIX_Init failed: %s\n",
+                     SDL_GetError());
+    }
+
     return true;
 }
 
 void AudioManager::shutdown() {
+    if (musicTrack_ != nullptr) {
+        MIX_DestroyTrack(musicTrack_);
+        musicTrack_ = nullptr;
+    }
+    if (mixer_ != nullptr) {
+        MIX_DestroyMixer(mixer_);
+        mixer_ = nullptr;
+    }
+    for (auto& [key, audio] : musicClips_) {
+        (void)key;
+        if (audio != nullptr) {
+            MIX_DestroyAudio(audio);
+        }
+    }
+    musicClips_.clear();
+    activeMusicKey_.clear();
+    if (mixerInitialized_) {
+        MIX_Quit();
+        mixerInitialized_ = false;
+    }
+
     if (ambientStream_ != nullptr) {
         SDL_DestroyAudioStream(ambientStream_);
         ambientStream_ = nullptr;
@@ -121,6 +168,99 @@ void AudioManager::loadSound(const std::string& key, const std::string& path) {
     } else {
         clips_.emplace(key, clip);
     }
+}
+
+void AudioManager::loadMusic(const std::string& key, const std::string& path) {
+    if (key.empty() || path.empty() || mixer_ == nullptr) {
+        return;
+    }
+
+    const std::u8string u8Path(reinterpret_cast<const char8_t*>(path.data()), path.size());
+    std::error_code ec;
+    if (!std::filesystem::exists(std::filesystem::path(u8Path), ec)) {
+        if (missingLoggedKeys_.insert(key).second) {
+            std::printf("[AudioManager] Optional music '%s' (%s) missing; music muted.\n",
+                        key.c_str(), path.c_str());
+        }
+        return;
+    }
+
+    MIX_Audio* audio = MIX_LoadAudio(mixer_, path.c_str(), false);
+    if (audio == nullptr) {
+        if (missingLoggedKeys_.insert(key).second) {
+            std::fprintf(stderr,
+                         "[AudioManager] Warning: Failed to load music '%s' (%s): %s\n",
+                         key.c_str(), path.c_str(), SDL_GetError());
+        }
+        return;
+    }
+
+    if (const auto existing = musicClips_.find(key); existing != musicClips_.end()) {
+        if (existing->second != nullptr) {
+            MIX_DestroyAudio(existing->second);
+        }
+        existing->second = audio;
+    } else {
+        musicClips_.emplace(key, audio);
+    }
+}
+
+void AudioManager::playMusic(const std::string& key, float volume) {
+    if (mixer_ == nullptr || musicTrack_ == nullptr || key.empty()) {
+        return;
+    }
+
+    const float clampedVolume = std::max(0.0f, volume);
+    if (key == activeMusicKey_) {
+        if (std::abs(clampedVolume - activeMusicVolume_) > 0.001f) {
+            MIX_SetTrackGain(musicTrack_, clampedVolume);
+            activeMusicVolume_ = clampedVolume;
+        }
+        return;
+    }
+
+    const auto it = musicClips_.find(key);
+    if (it == musicClips_.end() || it->second == nullptr) {
+        if (missingLoggedKeys_.insert(key).second) {
+            std::printf("[AudioManager] Music '%s' not loaded; skipping playback.\n",
+                        key.c_str());
+        }
+        return;
+    }
+
+    if (!MIX_SetTrackAudio(musicTrack_, it->second) ||
+        !MIX_SetTrackGain(musicTrack_, clampedVolume)) {
+        std::fprintf(stderr, "[AudioManager] Warning: Failed to configure music track: %s\n",
+                     SDL_GetError());
+        return;
+    }
+
+    // Loops have to be requested when playback starts (or afterwards); setting
+    // them on an already-stopped track is ignored by SDL_mixer.
+    SDL_PropertiesID options = SDL_CreateProperties();
+    if (options != 0) {
+        SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+    }
+    const bool started = MIX_PlayTrack(musicTrack_, options);
+    if (options != 0) {
+        SDL_DestroyProperties(options);
+    }
+    if (!started) {
+        std::fprintf(stderr, "[AudioManager] Warning: Failed to start music '%s': %s\n",
+                     key.c_str(), SDL_GetError());
+        return;
+    }
+    MIX_SetTrackLoops(musicTrack_, -1);
+
+    activeMusicKey_ = key;
+    activeMusicVolume_ = clampedVolume;
+}
+
+void AudioManager::stopMusic() {
+    if (musicTrack_ != nullptr) {
+        MIX_StopTrack(musicTrack_, 0);
+    }
+    activeMusicKey_.clear();
 }
 
 void AudioManager::playSfx(const std::string& key, float volume) {
