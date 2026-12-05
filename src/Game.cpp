@@ -774,6 +774,8 @@ void Game::render() {
 
     if (ui_.isBlockingGameplay()) {
         ui_.render(renderer_, assets_, player_, worldMap_, hexSystem_, notebook_);
+    } else {
+        ui_.renderHud(renderer_, assets_, player_, worldMap_);
     }
 
     SDL_RenderPresent(renderer_);

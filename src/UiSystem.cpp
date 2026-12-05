@@ -1024,6 +1024,206 @@ void UiSystem::drawItemIcon(SDL_Renderer* renderer,
     }
 }
 
+void UiSystem::renderHud(SDL_Renderer* renderer,
+                         const AssetManager& assets,
+                         const Player& player,
+                         const Room& worldMap) {
+    if (renderer == nullptr) {
+        return;
+    }
+
+    int viewW = 1280;
+    int viewH = 720;
+    SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
+
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+    const float uiScale = std::clamp(std::min(winW / 1280.0f, winH / 720.0f), 0.75f, 1.15f);
+    const float margin = 16.0f * uiScale;
+    const float bottomY = winH - margin;
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    // Bottom-left: health and equipped weapon status.
+    const float leftW = 258.0f * uiScale;
+    const float leftH = 84.0f * uiScale;
+    const SDL_FRect leftPanel{margin, bottomY - leftH, leftW, leftH};
+    SDL_SetRenderDrawColor(renderer, 6, 9, 14, 195);
+    SDL_RenderFillRect(renderer, &leftPanel);
+    SDL_SetRenderDrawColor(renderer, 78, 90, 110, 220);
+    SDL_RenderRect(renderer, &leftPanel);
+
+    const PlayerSenses& senses = player.senses();
+    const float hpRatio =
+        std::clamp(senses.health / std::max(1.0f, senses.maxHealth), 0.0f, 1.0f);
+
+    char hpLabel[48]{};
+    std::snprintf(hpLabel, sizeof(hpLabel), "HP %.0f / %.0f", senses.health, senses.maxHealth);
+    drawText(renderer,
+             leftPanel.x + 10.0f * uiScale,
+             leftPanel.y + 8.0f * uiScale,
+             1.35f * uiScale,
+             ColorRGBA{220, 228, 238, 255},
+             hpLabel);
+
+    const SDL_FRect hpBarBg{
+        leftPanel.x + 10.0f * uiScale,
+        leftPanel.y + 28.0f * uiScale,
+        leftPanel.w - 20.0f * uiScale,
+        13.0f * uiScale,
+    };
+    SDL_SetRenderDrawColor(renderer, 18, 20, 26, 255);
+    SDL_RenderFillRect(renderer, &hpBarBg);
+    SDL_SetRenderDrawColor(renderer, 92, 100, 114, 255);
+    SDL_RenderRect(renderer, &hpBarBg);
+
+    ColorRGBA hpColor{66, 206, 112, 255};
+    if (hpRatio < 0.30f) {
+        hpColor = ColorRGBA{232, 64, 70, 255};
+    } else if (hpRatio < 0.60f) {
+        hpColor = ColorRGBA{236, 180, 62, 255};
+    }
+    const SDL_FRect hpBarFill{
+        hpBarBg.x + 2.0f * uiScale,
+        hpBarBg.y + 2.0f * uiScale,
+        (hpBarBg.w - 4.0f * uiScale) * hpRatio,
+        hpBarBg.h - 4.0f * uiScale,
+    };
+    if (hpBarFill.w > 0.0f) {
+        SDL_SetRenderDrawColor(renderer, hpColor.r, hpColor.g, hpColor.b, 255);
+        SDL_RenderFillRect(renderer, &hpBarFill);
+    }
+
+    std::string weaponLabel = "BRAK BRONI";
+    ColorRGBA weaponColor{150, 158, 172, 255};
+    if (const ItemInstance* equipped = player.inventory().equippedItem();
+        equipped != nullptr) {
+        char weaponText[96]{};
+        if (equipped->type == ItemType::Pistol) {
+            const int totalAmmo =
+                equipped->ammo + player.inventory().totalReservePistolAmmo();
+            std::snprintf(
+                weaponText, sizeof(weaponText), "AMMO %d / %d", equipped->ammo, totalAmmo);
+            weaponColor = ColorRGBA{246, 214, 124, 255};
+        } else if (equipped->type == ItemType::MeleeWeapon) {
+            std::snprintf(weaponText,
+                          sizeof(weaponText),
+                          "DUR %d / %d",
+                          equipped->durability,
+                          equipped->maxDurability);
+            weaponColor = ColorRGBA{190, 214, 238, 255};
+        }
+        if (weaponText[0] != '\0') {
+            weaponLabel = weaponText;
+        }
+    }
+    drawText(renderer,
+             leftPanel.x + 10.0f * uiScale,
+             leftPanel.y + 52.0f * uiScale,
+             1.35f * uiScale,
+             weaponColor,
+             weaponLabel);
+
+    // Bottom-center: quick inventory slots.
+    const Inventory& inventory = player.inventory();
+    const float slotSize = 40.0f * uiScale;
+    const float slotGap = 5.0f * uiScale;
+    const float invW =
+        static_cast<float>(Inventory::kMaxSlots) * slotSize +
+        static_cast<float>(Inventory::kMaxSlots - 1) * slotGap;
+    const float invX = (winW - invW) * 0.5f;
+    const float invY = bottomY - slotSize;
+    const SDL_FRect invPanel{
+        invX - 7.0f * uiScale,
+        invY - 7.0f * uiScale,
+        invW + 14.0f * uiScale,
+        slotSize + 14.0f * uiScale,
+    };
+    SDL_SetRenderDrawColor(renderer, 6, 9, 14, 195);
+    SDL_RenderFillRect(renderer, &invPanel);
+    SDL_SetRenderDrawColor(renderer, 78, 90, 110, 220);
+    SDL_RenderRect(renderer, &invPanel);
+
+    const std::optional<std::size_t> equippedSlot = inventory.equippedSlot();
+    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
+        const SDL_FRect slotRect{
+            invX + static_cast<float>(i) * (slotSize + slotGap),
+            invY,
+            slotSize,
+            slotSize,
+        };
+        const bool isEquipped = equippedSlot.has_value() && *equippedSlot == i;
+        SDL_SetRenderDrawColor(
+            renderer, isEquipped ? 42 : 20, isEquipped ? 38 : 24, isEquipped ? 18 : 32, 255);
+        SDL_RenderFillRect(renderer, &slotRect);
+        SDL_SetRenderDrawColor(renderer,
+                               isEquipped ? 246 : 86,
+                               isEquipped ? 196 : 96,
+                               isEquipped ? 92 : 114,
+                               255);
+        SDL_RenderRect(renderer, &slotRect);
+
+        const auto& slotOpt = inventory.slot(i);
+        if (slotOpt.has_value()) {
+            const SDL_FRect iconRect{
+                slotRect.x + 4.0f * uiScale,
+                slotRect.y + 4.0f * uiScale,
+                slotRect.w - 8.0f * uiScale,
+                slotRect.h - 8.0f * uiScale,
+            };
+            drawItemIcon(renderer, assets, *slotOpt, iconRect);
+
+            if (slotOpt->type == ItemType::PistolAmmo) {
+                char stackText[16]{};
+                std::snprintf(stackText, sizeof(stackText), "%d", slotOpt->quantity);
+                drawText(renderer,
+                         slotRect.x + slotRect.w - 11.0f * uiScale,
+                         slotRect.y + slotRect.h - 11.0f * uiScale,
+                         1.0f * uiScale,
+                         ColorRGBA{240, 230, 190, 255},
+                         stackText);
+            }
+        }
+
+        char slotNumber[4]{};
+        std::snprintf(slotNumber, sizeof(slotNumber), "%d", static_cast<int>(i) + 1);
+        drawText(renderer,
+                 slotRect.x + 3.0f * uiScale,
+                 slotRect.y + 2.0f * uiScale,
+                 1.0f * uiScale,
+                 isEquipped ? ColorRGBA{255, 220, 130, 255}
+                            : ColorRGBA{135, 145, 162, 255},
+                 slotNumber);
+    }
+
+    // Bottom-right: current zone name.
+    std::string roomName = worldMap.name();
+    if (const RoomZone* zone = worldMap.findZoneAt(player.position()); zone != nullptr) {
+        roomName = zone->name;
+    }
+    const std::string roomLabel = roomName;
+    const float roomTextScale = 1.35f * uiScale;
+    const float roomTextWidth =
+        static_cast<float>(roomLabel.size()) *
+        static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) * roomTextScale;
+    const SDL_FRect roomPanel{
+        winW - margin - roomTextWidth - 20.0f * uiScale,
+        bottomY - 28.0f * uiScale,
+        roomTextWidth + 20.0f * uiScale,
+        28.0f * uiScale,
+    };
+    SDL_SetRenderDrawColor(renderer, 6, 9, 14, 195);
+    SDL_RenderFillRect(renderer, &roomPanel);
+    SDL_SetRenderDrawColor(renderer, 78, 90, 110, 220);
+    SDL_RenderRect(renderer, &roomPanel);
+    drawText(renderer,
+             roomPanel.x + 10.0f * uiScale,
+             roomPanel.y + 8.0f * uiScale,
+             roomTextScale,
+             ColorRGBA{218, 226, 238, 255},
+             roomLabel);
+}
+
 void UiSystem::renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH) {
     const float winW = static_cast<float>(viewW);
     const float winH = static_cast<float>(viewH);

@@ -123,8 +123,8 @@ private:
 
 class BossEnemy final : public Enemy {
 public:
-    static constexpr float kBossVisualWidth = 56.0f;
-    static constexpr float kBossVisualHeight = 64.0f;
+    static constexpr float kBossVisualWidth = 84.0f;
+    static constexpr float kBossVisualHeight = 96.0f;
 
     explicit BossEnemy(Vec2 spawnWorldPos);
 

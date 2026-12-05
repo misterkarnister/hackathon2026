@@ -80,6 +80,10 @@ public:
                 const Room& worldMap,
                 const HexSystem& hexSystem,
                 Notebook& notebook);
+    void renderHud(SDL_Renderer* renderer,
+                   const AssetManager& assets,
+                   const Player& player,
+                   const Room& worldMap);
 
 private:
     bool transferItemToChest(ItemInstance& inOutItem);
