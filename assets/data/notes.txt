@@ -70,3 +70,12 @@ Krematorium bylo ostatnim miejscem, do ktorego personel uciekl, gdy Oddzial Obse
 
 Jesli znajdziesz klucz laboratoryjny, nie wchodz do Laboratorium bez broni.
 note_end
+
+note_begin note_10
+title Instrukcja Terminalu Syreny
+Terminal alarmowy przy wejsciu na Oddzial uruchamia syrene ewakuacyjna w polnocnym szybie wentylacyjnym.
+
+Halas natychmiast odciagnie i zdezorientuje zwyklych zakazonych w korytarzach, pozwalajac przejsc bez marnowania amunicji.
+
+UWAGA: Ryk syreny niesie sie az do Krematorium i Sluzy Ewakuacyjnej - rozwscieczy i obudzi tamtejszego Straznika, ktory natychmiast wykryje kazdego wchodzacego do srodka.
+note_end

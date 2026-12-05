@@ -1,85 +1,146 @@
 # Continuous World Map - "Wszystko ma swoja cene"
-# Single interconnected horror facility (44x27 tiles).
-# West Sector: Starting Cell, 1st Safe Room (NO Hex Altar!), Reception/Archive, Keypad Puzzle -> Armory (1st Weapon). ZERO enemies!
-# East Sector: Locked Hospital Ward, 2nd Safe Room, Morgue/Isolation -> Enemies, Firearms, and Single-Hex Altars.
+# Single interconnected horror facility (64x40 tiles, 2560 total - over 2x the old 44x27 map).
+# North-West: Starting Cell, Azyl Stroza (safe), Gorny Archiwum, Reception/Archive.
+# South-West: Armory (code 4729), Generatorownia (hostile side branch).
+# East: Locked Observation Ward (ward key), Kaplica Azylu (safe), Laboratory (lab key),
+#       Prosektorium (code 8105) and Crematorium. Five Hex altars (four pacts +
+#       the trial pact in the starting cell).
 
 name Kompleks Badawczy Echo-4
 
-# Rectangular RoomZones for TAB Map discovery & status (zone <id> <tx> <ty> <tw> <th > <isSafe 0|1> <Name>)
-zone zone_wake      1  9  8  7 0 Cela Przebudzenia
-zone zone_safe_01   2  1 10  7 1 Azyl Stroza
-zone zone_reception 10 9 12  9 0 Hol Przyjec i Archiwum
-zone zone_armory    12 19 8  6 0 Zbrojownia Ochrony
-zone zone_ward      23 9 15 10 0 Oddzial Obserwacyjny
-zone zone_safe_02   26 1 11  7 1 Kaplica Azylu
-zone zone_morgue    25 20 16 6 0 Prosektorium
+# Rectangular RoomZones for TAB Map discovery & status (zone <id> <tx> <ty> <tw> <th> <isSafe 0|1> <Name>)
+zone zone_wake        1 14 11  7 0 Cela Przebudzenia
+zone zone_safe_01     2  2 12  7 1 Azyl Stroza
+zone zone_archive     17 2 13  7 0 Gorne Archiwum
+zone zone_reception   17 12 16 11 0 Hol Przyjec i Archiwum
+zone zone_armory      16 27 10  7 0 Zbrojownia Ochrony
+zone zone_generator    2 25 11 10 0 Generatorownia
+zone zone_ward        37 11 16 12 0 Oddzial Obserwacyjny
+zone zone_safe_02     37  2 13  7 1 Kaplica Azylu
+zone zone_lab         55 12  8 10 0 Laboratorium Chemiczne
+zone zone_morgue      28 27 16  9 0 Prosektorium
+zone zone_crematorium 46 27 11  9 0 Krematorium
 
 layout_begin
-############################################
-##..........##############...........#######
-##..........##############...........#######
-##..........##############...........#######
-##..........##############...........#######
-##..........##############...........#######
-##..........##############...........#######
-##..........##############...........#######
-##########D###################D#############
-#........#......#.....#...............######
-#........#......#.....#...............######
-#........#..##..#.....#...###....###..######
-#...S....D..##..###D###...###....###..######
-#........#............D...............######
-#........#............#...............######
-#........#....####....#..####.........######
-##########............#..#............######
-##########............#...............######
-###############D#######...............######
-############........###########D############
-############........#####................###
-############..##....#####...###.....###..###
-############..##....#####...#.......###..###
-############........#####................###
-############........#####....####........###
-#########################................###
-############################################
+################################################################
+################################################################
+##............###.............#######.............##############
+##............###.............#######.............##############
+##............###.............#######.............##############
+##............D...............#######.............##############
+##............###.............#######.............##############
+##............###.............#######.............##############
+##............###.............#######.............##############
+######.################D###################D####################
+######D################.###################.####################
+######.################.#############................###########
+######.##########................####................##........#
+######.##########................####................##........#
+#...........#####................####................##........#
+#...........#####................####................##........#
+#...........#####................####.................D........#
+#..S............D................D...................##........#
+#...........#####................####................##........#
+#...........#####................####................##........#
+#...........#####................####................##........#
+#######D#########................####................##........#
+#######.#########................####................###.#######
+#######.############.###################.###############.#######
+#######.############D###################D###############.#######
+##...........#######.###################.###############D#######
+##...........#######.###################.###############.#######
+##...........###..........##................##...........#######
+##...........###..........##................##...........#######
+##...........###..........##................##...........#######
+##...........D............##................##...........#######
+##...........###..........##................D............#######
+##...........###..........##................##...........#######
+##...........###..........##................##...........#######
+##...........###############................##...........#######
+############################................##...........#######
+################################################################
+################################################################
+################################################################
+################################################################
 layout_end
 
-# Locked Doors (all other 'D' tiles are open physical doorways with seamless walk-through!)
-door_code 15 18 armory_lock Zbrojownia - wymagany kod
-door_key  22 13 klucz_oddzial Sluza Oddzialu - wymagany klucz
-door_code 31 19 morgue_lock Prosektorium - wymagany kod
+# Locked Doors (all other 'D' tiles are open physical doorways with seamless walk-through)
+door_code 20 24 armory_lock Zbrojownia - wymagany kod
+door_code 13 30 armory_lock Zbrojownia - wejscie od Generatorowni
+door_code 40 24 morgue_lock Prosektorium - wymagany kod
+door_key  33 17 klucz_oddzial Sluza Oddzialu - wymagany klucz
+door_key  54 16 klucz_lab Laboratorium - wymagany klucz
 
 # Interactive Keypad Puzzles (keypad <tx> <ty> <code> <targetDoorTag> <Title>)
-keypad 14 17 4729 armory_lock Zamek Szyfrowy Zbrojowni
-keypad 30 18 8105 morgue_lock Terminal Prosektorium
+keypad 21 22 4729 armory_lock Zamek Szyfrowy Zbrojowni
+keypad 41 22 8105 morgue_lock Terminal Prosektorium
 
-# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Intro Clue Note, NO Hex Altar!
-chest 4 3
-item  9 3 medkit
-note  6 5 note_02
+# Starting Cell (Cela Przebudzenia) - Hex Altar #1 (trial pact at spawn)
+hex_altar 9 15 pakt_proby
 
-# Starting Cell & Reception/Archive - Notes only, ZERO weapons, ZERO enemies!
-note  6 10 note_01
-note 19 10 note_03
+# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Intro Clue Note + Hex Altar (eye-loss pact)
+chest 5 4
+item  11 4 medkit
+note  8 6 note_02
+hex_altar 11 7 utracone_oko
 
-# Armory (Unlocked by solving Keypad 4729) - First Melee Weapon + Ward Key + Single-Hex Altar #1
-item 13 20 melee_pipe 10
-item 17 20 key klucz_oddzial Klucz do Oddzialu
-hex_altar 18 23 slepa_furia
+# Gorne Archiwum - clue note and light supplies, no enemies
+item  27 6 ammo 6
+note  24 4 note_06
 
-# Safe Room #2 (Kaplica Azylu, deep sector) - Chest + Medkit + Single-Hex Altar #2
-chest 28 3
-item  34 3 medkit
-hex_altar 31 3 rozdwojona_jazn
+# Starting Cell, Reception & Archive - notes and light supplies only, no enemies
+# Test weapons next to the spawn point so both armed character sheets can be checked.
+item 5 16 knife
+item 7 18 pistol 6
+note  20 14 note_01
+note  29 14 note_03
+item  28 20 ammo 6
 
-# Infected Observation Ward (Behind locked bulkhead 22,13) - First Enemies + Pistol + Morgue Clue
-item  24 10 pistol 6
-item  36 15 ammo 8
-note  31 12 note_04
-enemy 29 10 common
-enemy 36 12 common
-enemy 27 16 common
-enemy 35 17 common
+# Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key
+item 18 29 melee_pipe 10
+item 23 29 key klucz_oddzial Klucz do Oddzialu
+item 17 31 ammo 8
+
+# Generatorownia (hostile side branch south of the cell) - loot and danger
+item 4 27 medkit
+item 11 33 ammo 6
+note 5 30 note_08
+enemy 3 31 common
+enemy 10 26 common
+
+# Safe Room #2 (Kaplica Azylu, deep east sector) - Chest + Medkit + Hex Altar #2
+chest 40 4
+item  46 4 medkit
+hex_altar 43 6 rozdwojona_jazn
+
+# Infected Observation Ward (behind locked bulkhead 33,17) - Enemies, Pistol, Notes
+item  39 13 pistol 6
+item  50 20 ammo 8
+note  44 13 note_04
+enemy 42 15 common
+enemy 49 16 common
+enemy 39 18 common
+enemy 48 21 common
+enemy 45 19 common
+
+# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4
+item  61 18 ammo 10
+note  57 14 note_07
+hex_altar 59 20 krwawe_szklo
+enemy 58 16 common
+enemy 61 13 common
+enemy 56 19 common
+
+# Morgue & Isolation (behind Keypad 8105) - Enemies, Lab Key, Supplies, Hex Altar #3
+item  30 29 ammo 12
+item  41 33 medkit
+item  29 33 key klucz_lab Klucz Laboratoryjny
+note  36 32 note_05
+hex_altar 42 30 olowiane_nogi
+enemy 31 31 common
+enemy 39 28 common
+enemy 43 34 common
+enemy 33 34 common
 
 # Crematorium (past the Morgue / Laboratory) - final hostile wing
 item 47 29 ammo 8
@@ -87,3 +148,70 @@ item 55 33 medkit
 note 53 34 note_09
 enemy 48 30 common
 enemy 54 33 common
+
+# Butterfly Effect: Alarm Siren Terminal in Ward entrance (lures common enemies to NE corner 51,11)
+alarm_terminal 38 15 51 11
+note 38 16 note_10
+
+# Final Guardian Boss + Evacuation Exit Door in Crematorium
+enemy 52 31 boss
+exit_door 56 31
+
+# Environmental Storytelling Decals (purely visual, non-blocking; Safe Room #1 kept clean)
+decal 4 15 papers 15 1.0
+decal 9 17 glass 0 0.95
+decal 3 13 wall_blood 0 1.0
+
+decal 20 5 papers -18 1.0
+decal 26 4 glass 25 0.95
+
+decal 19 15 stroller -18 1.05
+decal 20 15 teddy 24 1.0
+decal 25 13 papers -22 1.05
+decal 22 21 glass 30 1.0
+decal 30 17 blood_drag 0 1.1
+decal 32 17 blood_drag 0 1.15
+decal 28 11 wall_blood 0 1.0
+
+decal 6 28 blood_pool 15 1.1
+decal 8 32 glass -15 1.0
+decal 11 30 blood_drag 0 1.1
+decal 5 24 wall_blood 0 1.0
+
+decal 19 28 glass 20 1.0
+decal 21 32 blood_pool 10 1.05
+decal 22 26 wall_blood 0 1.0
+
+decal 43 7 blood_pool 0 0.95
+decal 43 1 wall_blood 0 1.0
+
+decal 38 17 blood_pool 12 1.1
+decal 40 15 papers 35 1.0
+decal 45 14 stroller 22 1.0
+decal 47 15 teddy -28 0.95
+decal 43 19 glass 14 1.05
+decal 40 20 blood_drag 90 1.1
+decal 40 22 blood_drag 90 1.15
+decal 51 16 blood_drag 0 1.1
+decal 40 10 wall_blood 0 1.0
+decal 48 10 wall_blood 0 1.1
+
+decal 57 17 glass -20 1.1
+decal 58 20 blood_pool 25 1.1
+decal 60 15 papers 18 1.0
+decal 59 11 wall_blood 0 1.0
+
+decal 40 27 blood_pool -20 1.15
+decal 34 30 blood_drag 25 1.15
+decal 37 33 papers -12 1.0
+decal 41 30 blood_pool 45 1.2
+decal 43 31 blood_drag 0 1.1
+decal 32 26 wall_blood 0 1.05
+decal 38 26 wall_blood 0 1.0
+
+decal 47 31 blood_drag 0 1.2
+decal 50 29 blood_pool 25 1.3
+decal 51 33 glass -15 1.1
+decal 54 31 blood_drag 0 1.15
+decal 49 26 wall_blood 0 1.1
+decal 53 26 wall_blood 0 1.0

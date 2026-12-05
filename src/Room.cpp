@@ -285,6 +285,13 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
                     }
                     spawn.item = makeMeleePipe(dur);
                     pendingItems.push_back(std::move(spawn));
+                } else if (itemKind == "knife") {
+                    int dur = 12;
+                    if (!(iss >> dur)) {
+                        dur = 12;
+                    }
+                    spawn.item = makeKnife(dur);
+                    pendingItems.push_back(std::move(spawn));
                 } else if (itemKind == "pistol") {
                     int ammo = 6;
                     if (!(iss >> ammo)) {

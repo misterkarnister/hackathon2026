@@ -1,12 +1,13 @@
 # Hex Definitions - "Wszystko ma swoja cene"
 # Each HexAltar on the map is bound to ONE specific Hex ID and becomes permanently extinguished once used.
 
-hex_begin slepa_furia
-name Pakt Slepej Furii
-price WIDZENIE -38% (znacznie krotszy snop latarki w ciemnosci)
-boon Bron biala zadaje +80% obrazen i zuzywa sie 2x wolniej
-vision_mult 0.62
-melee_dmg_mult 1.80
+hex_begin utracone_oko
+name Pakt Utraconego Ok
+price POLE WIDZENIA -50% (wycieta lewego oka)
+boon Bron biala zadaje +100% obrazen i zuzywa sie 2x wolniej
+fov_mult 0.5
+fov_keep_half right
+melee_dmg_mult 2.00
 melee_reinforced 1
 hex_end
 
@@ -37,4 +38,16 @@ boon Widzenie +42% zasiegu latarki oraz Predkosc chodu +24%
 max_hp_delta -35
 vision_mult 1.42
 speed_mult 1.24
+hex_end
+
+# Trial altar (starting safe room) - touches several senses so the hex pipeline can be verified early.
+hex_begin pakt_proby
+name Pakt Proby
+price ZDROWIE -15 Max HP (oslabienie ciala)
+boon Widzenie +20% zasiegu, Predkosc +15%, Szosty Zmysl +25% i +5 HP za zabicie
+max_hp_delta -15
+vision_mult 1.20
+speed_mult 1.15
+sixth_sense_mult 1.25
+heal_on_kill 5
 hex_end

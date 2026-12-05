@@ -14,6 +14,7 @@ namespace hackathon {
 namespace {
 constexpr float kHurtFlashDuration = 0.30f;
 constexpr float kKnockbackDecay = 11.0f;
+constexpr float kWalkFrameDuration = 0.11f;
 } // namespace
 
 void Player::reset() {
@@ -23,6 +24,10 @@ void Player::reset() {
     attackCooldownTimer_ = 0.0f;
     hurtFlashTimer_ = 0.0f;
     meleeWearToggle_ = false;
+    isWalking_ = false;
+    facing_ = Facing::Down;
+    walkFrame_ = 0;
+    walkAnimTimer_ = 0.0f;
     senses_ = PlayerSenses{};
     hexBonuses_ = PlayerHexBonuses{};
     inventory_.clear();
@@ -84,15 +89,47 @@ void Player::update(float deltaSeconds, const Room& room) {
     }
 
     if (!isAlive()) {
+        isWalking_ = false;
+        walkFrame_ = 0;
+        walkAnimTimer_ = 0.0f;
         return;
     }
+
+    updateWalkAnimation(deltaSeconds);
 
     const Vec2 velocity = moveDirection_ * senses_.moveSpeed;
     applyStepWithSliding(velocity * deltaSeconds, room);
 }
 
+void Player::updateWalkAnimation(float deltaSeconds) {
+    const bool moving = moveDirection_.lengthSquared() > 0.0001f;
+    isWalking_ = moving;
+
+    if (!moving) {
+        walkFrame_ = 0;
+        walkAnimTimer_ = 0.0f;
+        return;
+    }
+
+    facing_ = facingFromDirection(moveDirection_);
+    walkAnimTimer_ += deltaSeconds;
+    while (walkAnimTimer_ >= kWalkFrameDuration) {
+        walkAnimTimer_ -= kWalkFrameDuration;
+        walkFrame_ = (walkFrame_ + 1) % kWalkFrameCount;
+    }
+}
+
+Player::Facing Player::facingFromDirection(Vec2 direction) {
+    if (std::abs(direction.x) > std::abs(direction.y)) {
+        return direction.x < 0.0f ? Facing::Left : Facing::Right;
+    }
+    return direction.y < 0.0f ? Facing::Up : Facing::Down;
+}
+
 void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     float vision = PlayerSenses::kBaseVisionRange;
+    float visionFovMultiplier = 1.0f;
+    float visionFovKeepHalf = 0.0f;
     float speed = PlayerSenses::kBaseMoveSpeed;
     float maxHp = PlayerSenses::kBaseMaxHealth;
     float sixthRange = PlayerSenses::kBaseSixthSenseRange;
@@ -107,6 +144,10 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
             continue;
         }
         vision *= deal->visionMultiplier;
+        visionFovMultiplier *= deal->visionFovMultiplier;
+        if (deal->visionFovKeepHalf != 0) {
+            visionFovKeepHalf = static_cast<float>(deal->visionFovKeepHalf);
+        }
         speed *= deal->moveSpeedMultiplier;
         maxHp += deal->maxHealthDelta;
         sixthRange *= deal->sixthSenseMultiplier;
@@ -120,7 +161,16 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         bonuses.healOnKill += deal->healOnKill;
     }
 
+    const float baseHalfAngle = PlayerSenses::kBaseVisionHalfAngleRad;
+    const float fovHalfAngle = baseHalfAngle * visionFovMultiplier;
+    const float fovCutOffset = std::max(0.0f, baseHalfAngle - fovHalfAngle);
+    const float fovCenterOffset = visionFovKeepHalf > 0.0f
+                                      ? fovCutOffset
+                                      : (visionFovKeepHalf < 0.0f ? -fovCutOffset : 0.0f);
+
     senses_.visionRange = std::clamp(vision, 120.0f, 900.0f);
+    senses_.visionHalfAngleRad = std::clamp(fovHalfAngle, 0.18f, 0.95f);
+    senses_.visionConeCenterRad = fovCenterOffset;
     senses_.moveSpeed = std::clamp(speed, 85.0f, 420.0f);
     senses_.maxHealth = std::clamp(maxHp, 20.0f, 250.0f);
     senses_.health = std::min(senses_.health, senses_.maxHealth);

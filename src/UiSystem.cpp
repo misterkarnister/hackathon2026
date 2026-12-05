@@ -1373,12 +1373,33 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
     };
 
     char buf[128]{};
-    std::snprintf(buf, sizeof(buf), "1. Widzenie (Latarka): %.0f px", s.visionRange);
+    const float fovPercent =
+        s.visionHalfAngleRad / PlayerSenses::kBaseVisionHalfAngleRad * 100.0f;
+    const char* coneSide = "";
+    if (s.visionConeCenterRad > 0.001f) {
+        coneSide = " (prawa)";
+    } else if (s.visionConeCenterRad < -0.001f) {
+        coneSide = " (lewa)";
+    }
+    std::snprintf(buf,
+                  sizeof(buf),
+                  "1. Widzenie: %.0f px  snop %.0f%%%s",
+                  s.visionRange,
+                  fovPercent,
+                  coneSide);
+    ColorRGBA visionColor{215, 222, 235, 255};
+    if (s.visionRange < PlayerSenses::kBaseVisionRange - 0.5f ||
+        s.visionHalfAngleRad < PlayerSenses::kBaseVisionHalfAngleRad - 0.001f) {
+        visionColor = ColorRGBA{235, 85, 85, 255};
+    } else if (s.visionRange > PlayerSenses::kBaseVisionRange + 0.5f ||
+               s.visionHalfAngleRad > PlayerSenses::kBaseVisionHalfAngleRad + 0.001f) {
+        visionColor = ColorRGBA{85, 220, 125, 255};
+    }
     drawText(renderer,
              rightX + 16.0f,
              rightBox.y + 42.0f,
              1.3f,
-             senseColor(s.visionRange, PlayerSenses::kBaseVisionRange),
+             visionColor,
              buf);
 
     std::snprintf(buf, sizeof(buf), "2. Predkosc Chodu:     %.0f px/s", s.moveSpeed);
@@ -1761,7 +1782,7 @@ void UiSystem::renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& conten
         1.25f,
         ColorRGBA{225, 165, 165, 255},
         "WSKAZOWKA: Szosty Zmysl objawia ukrytych w ciemnosci wrogow jako pulsujace "
-        "czerwone okregi. Kazdy Oltarz Hexow w dalszych sektorach oferuje jeden unikalny "
+        "czerwone okregi. Kazdy Oltarz Hexow oferuje jeden unikalny "
         "pakt - raz uzyty oltarz gasnie na zawsze.");
 }
 

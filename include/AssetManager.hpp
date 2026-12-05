@@ -5,6 +5,7 @@
 #include <SDL3/SDL_render.h>
 
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -28,6 +29,9 @@ public:
     bool loadOptionalTextureWithFallback(const std::string& key,
                                          const std::string& primaryRelativePath,
                                          const std::string& fallbackRelativePath);
+    bool loadOptionalTextureWithFallbacks(
+        const std::string& key,
+        std::initializer_list<const char*> candidateRelativePaths);
 
     [[nodiscard]] const Texture* getTexture(const std::string& key) const;
     [[nodiscard]] std::filesystem::path resolvePath(const std::string& relativePath) const;

@@ -73,26 +73,42 @@ std::string AssetManager::resolvePathUtf8(const std::string& relativePath) const
 bool AssetManager::loadAll() {
     struct FallbackTextureEntry {
         const char* key;
-        const char* primaryPath;
-        const char* fallbackPath;
+        std::initializer_list<const char*> candidates;
     };
 
-    constexpr std::array<FallbackTextureEntry, 11> kCoreTexturesWithFallbacks{{
-        {"tile_floor", "textures/tile_floor.png", "textures/podloga_testowa.png"},
-        {"tile_wall_top", "textures/tile_wall_top.png", "textures/sciana_testowa.png"},
-        {"tile_wall_front", "textures/tile_wall_front.png", "textures/sciana_testowa.png"},
-        {"tile_door", "textures/tile_door.png", "textures/drzwi_test.png"},
-        {"enemy_common", "textures/enemy_common.png", "textures/potwor_test.png"},
-        {"enemy_boss", "textures/enemy_boss.png", "textures/potwor_test.png"},
-        {"obj_chest", "textures/obj_chest.png", "textures/skrzynka_test.png"},
-        {"item_melee", "textures/item_melee.png", "textures/bron_test.png"},
-        {"item_medkit", "textures/item_medkit.png", "textures/apteczka.png"},
-        {"item_key", "textures/item_key.png", "textures/klucz.png"},
-        {"item_note", "textures/item_note.png", "textures/kartka.png"},
-    }};
+    const FallbackTextureEntry kCoreTexturesWithFallbacks[] = {
+        {"tile_floor", {"textures/tile_floor.png"}},
+        {"tile_wall_top", {"textures/tile_wall_top.png"}},
+        {"tile_wall_front", {"textures/tile_wall_front.png"}},
+        {"tile_door", {"textures/tile_door.png"}},
+        {"player_idle",
+         {"textures/Klatki_Bohater/przod_1.png", "textures/player_idle.png"}},
+        {"enemy_common",
+         {"textures/enemy_common.png",
+          "textures/slimak_mutant_incomplete/slimak_baza_64x64.png"}},
+        {"enemy_dead",
+         {"textures/enemy_dead.png",
+          "textures/slimak_mutant_incomplete/smierc_4.png"}},
+        {"enemy_boss",
+         {"textures/enemy_boss.png", "textures/Boss_Incomplete/kakapotwor.png"}},
+        {"item_melee",
+         {"textures/item_melee.png",
+          "textures/bron_test.png",
+          "textures/bro\xC5\x84_test.png"}},
+        {"item_knife", {"textures/postac_z_nozem/noz_64x64.png"}},
+        {"item_pistol",
+         {"textures/postac_z_pistoletem/pistolet_64x64.png",
+          "textures/item_pistol.png"}},
+        {"item_medkit", {"textures/item_medkit.png", "textures/apteczka.png"}},
+        {"item_key", {"textures/item_key.png", "textures/klucz.png"}},
+        {"item_note",
+         {"textures/item_note.png",
+          "textures/kartka.png",
+          "textures/stronanotatnik_test.png"}},
+    };
 
     for (const auto& entry : kCoreTexturesWithFallbacks) {
-        loadOptionalTextureWithFallback(entry.key, entry.primaryPath, entry.fallbackPath);
+        loadOptionalTextureWithFallbacks(entry.key, entry.candidates);
     }
 
     struct TextureEntry {
@@ -100,19 +116,11 @@ bool AssetManager::loadAll() {
         const char* relativePath;
     };
 
-    constexpr std::array<TextureEntry, 18> kExpectedTextures{{
+    constexpr TextureEntry kExpectedTextures[] = {
         {"placeholder", "textures/placeholder.png"},
-        {"tile_floor", "textures/tile_floor.png"},
-        {"tile_wall_top", "textures/tile_wall_top.png"},
-        {"tile_wall_front", "textures/tile_wall_front.png"},
-        {"tile_door", "textures/tile_door.png"},
-        {"player_idle", "textures/Klatki_Bohater/przod_1.png"},
         {"light_cone", "textures/light_cone.png"},
-        {"enemy_dead", "textures/enemy_dead.png"},
-        {"item_melee", "textures/item_melee.png"},
-        {"item_knife", "textures/postac_z_nozem/noz_64x64.png"},
-        {"item_pistol", "textures/postac_z_pistoletem/pistolet_64x64.png"},
         {"item_ammo", "textures/item_ammo.png"},
+        {"obj_chest", "textures/obj_chest.png"},
         {"obj_hex_altar", "textures/obj_hex_altar.png"},
         {"obj_keypad", "textures/obj_keypad.png"},
         {"obj_alarm", "textures/obj_alarm.png"},
@@ -124,10 +132,41 @@ bool AssetManager::loadAll() {
         {"prop_papers", "textures/props/scattered_papers.png"},
         {"prop_glass", "textures/props/broken_glass.png"},
         {"prop_wall_blood", "textures/props/wall_blood.png"},
-    }};
+    };
 
     for (const auto& entry : kExpectedTextures) {
         loadOptionalTexture(entry.key, entry.relativePath);
+    }
+
+    // Player walk cycle: 4 frames for each of the 4 facing directions. The unarmed,
+    // knife and pistol variants live in different folders but share the same naming.
+    struct WalkSet {
+        const char* keyPrefix;
+        const char* folder;
+    };
+    static constexpr std::array<WalkSet, 3> kWalkSets{{
+        {"player_walk", "Klatki_Bohater"},
+        {"player_knife", "postac_z_nozem"},
+        {"player_pistol", "postac_z_pistoletem"},
+    }};
+    static constexpr std::array<const char*, 4> kDirectionKeys{{"front", "back", "left", "right"}};
+    static constexpr std::array<const char*, 4> kDirectionFiles{{"przod", "tyl", "lewo", "prawo"}};
+    for (const auto& set : kWalkSets) {
+        for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
+            for (int frame = 1; frame <= 4; ++frame) {
+                char key[48]{};
+                char path[128]{};
+                std::snprintf(
+                    key, sizeof(key), "%s_%s_%d", set.keyPrefix, kDirectionKeys[dir], frame);
+                std::snprintf(path,
+                              sizeof(path),
+                              "textures/%s/%s_%d.png",
+                              set.folder,
+                              kDirectionFiles[dir],
+                              frame);
+                loadOptionalTexture(key, path);
+            }
+        }
     }
 
     if (const Texture* cone = getTexture("light_cone"); cone != nullptr) {
@@ -173,29 +212,41 @@ bool AssetManager::loadOptionalTexture(const std::string& key,
 bool AssetManager::loadOptionalTextureWithFallback(const std::string& key,
                                                    const std::string& primaryRelativePath,
                                                    const std::string& fallbackRelativePath) {
+    return loadOptionalTextureWithFallbacks(
+        key, {primaryRelativePath.c_str(), fallbackRelativePath.c_str()});
+}
+
+bool AssetManager::loadOptionalTextureWithFallbacks(
+    const std::string& key,
+    std::initializer_list<const char*> candidateRelativePaths) {
     if (renderer_ == nullptr) {
         return false;
     }
 
     std::error_code ec;
-    const std::filesystem::path primaryPath = resolvePath(primaryRelativePath);
-    if (std::filesystem::exists(primaryPath, ec) &&
-        loadTexture(key, primaryRelativePath)) {
-        return true;
-    }
-
-    if (!fallbackRelativePath.empty()) {
-        const std::filesystem::path fallbackPath = resolvePath(fallbackRelativePath);
-        if (std::filesystem::exists(fallbackPath, ec) &&
-            loadTexture(key, fallbackRelativePath)) {
-            std::printf("[AssetManager] Loaded fallback texture '%s' for key '%s'.\n",
-                        fallbackRelativePath.c_str(), key.c_str());
+    int index = 0;
+    const char* firstPath = nullptr;
+    for (const char* candidate : candidateRelativePaths) {
+        if (candidate == nullptr || candidate[0] == '\0') {
+            ++index;
+            continue;
+        }
+        if (firstPath == nullptr) {
+            firstPath = candidate;
+        }
+        const std::filesystem::path resolved = resolvePath(candidate);
+        if (std::filesystem::exists(resolved, ec) && loadTexture(key, candidate)) {
+            if (index > 0) {
+                std::printf("[AssetManager] Loaded fallback texture '%s' for key '%s'.\n",
+                            candidate, key.c_str());
+            }
             return true;
         }
+        ++index;
     }
 
     std::printf("[AssetManager] Optional texture '%s' missing; procedural fallback active.\n",
-                primaryRelativePath.c_str());
+                firstPath != nullptr ? firstPath : key.c_str());
     return false;
 }
 

@@ -62,8 +62,6 @@ struct SceneOverlayState {
 
 class Renderer25D {
 public:
-    static constexpr float kFlashlightHalfAngleRad = 0.68f; // ~39 deg half-cone (wider beam)
-
     Renderer25D() = default;
     ~Renderer25D();
 
@@ -163,6 +161,10 @@ private:
     void renderProceduralRadialGlow(Vec2 center,
                                     float radius,
                                     SDL_FColor innerColor);
+    void renderEllipseShadow(Vec2 center,
+                             float radiusX,
+                             float radiusY,
+                             SDL_FColor innerColor);
     void renderWallClippedFlashlightCone(const Room& room,
                                          const Player& player,
                                          const Texture* optionalConeTex);
