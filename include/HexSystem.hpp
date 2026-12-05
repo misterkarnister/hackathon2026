@@ -18,6 +18,7 @@ struct HexDeal {
     float maxHealthDelta = 0.0f;
     float sixthSenseMultiplier = 1.0f;
     bool causesHallucinations = false;
+    bool disablesSixthSense = false;
 
     // Permanent pacts / buffs
     float meleeDamageMultiplier = 1.0f;

@@ -97,6 +97,7 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     float maxHp = PlayerSenses::kBaseMaxHealth;
     float sixthRange = PlayerSenses::kBaseSixthSenseRange;
     bool hallucinations = false;
+    bool disableSixth = false;
 
     PlayerHexBonuses bonuses{};
 
@@ -110,6 +111,7 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         maxHp += deal->maxHealthDelta;
         sixthRange *= deal->sixthSenseMultiplier;
         hallucinations = hallucinations || deal->causesHallucinations;
+        disableSixth = disableSixth || deal->disablesSixthSense;
 
         bonuses.meleeDamageMultiplier *= deal->meleeDamageMultiplier;
         bonuses.meleeReinforced = bonuses.meleeReinforced || deal->meleeReinforced;
@@ -124,6 +126,7 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     senses_.health = std::min(senses_.health, senses_.maxHealth);
     senses_.sixthSenseRange = std::clamp(sixthRange, 100.0f, 950.0f);
     senses_.sixthSenseHallucinations = hallucinations;
+    senses_.sixthSenseDisabled = disableSixth;
     hexBonuses_ = bonuses;
 }
 

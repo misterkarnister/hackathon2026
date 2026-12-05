@@ -17,8 +17,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace hackathon {
@@ -36,27 +36,22 @@ public:
     void shutdown();
 
 private:
-    bool loadRooms();
+    bool loadWorldMap();
     void restartRun();
-    bool switchToRoom(const std::string& roomId, int spawnTileX, int spawnTileY);
-    [[nodiscard]] const Room* currentRoom() const;
-    [[nodiscard]] Room* currentRoomMutable();
 
     void pollEvents();
     void handleEvent(const SDL_Event& event);
     void updateMousePosition();
     void update(double deltaSeconds);
     void updateVfx(float dt);
-    void updateSixthSense(float dt, const Room& room);
+    void updateSixthSense(float dt);
+    void updateWorldPrompt();
     void render();
 
     void handleInteractKey();
-    void tryPickupNearestItem();
-    void tryDropSelectedItem();
     void performPrimaryAttack();
-    void performMeleeAttack(const ItemInstance& weapon, Room& room);
-    void performPistolAttack(const ItemInstance& weapon, Room& room);
-    void showStatus(const std::string& message, float durationSeconds = 2.6f);
+    void performMeleeAttack(const ItemInstance& weapon);
+    void performPistolAttack(const ItemInstance& weapon);
 
     SdlContext sdl_;
     SDL_Window* window_ = nullptr;
@@ -65,13 +60,12 @@ private:
     Renderer25D renderer25d_;
     Timer timer_;
 
+    Room worldMap_;
     Player player_;
     HexSystem hexSystem_;
     Notebook notebook_;
     UiSystem ui_;
 
-    std::unordered_map<std::string, Room> rooms_;
-    std::string currentRoomId_;
     std::size_t lastSelectedSlot_ = 0;
 
     std::vector<MeleeSlashVfx> meleeSlashes_;
@@ -79,17 +73,15 @@ private:
     std::vector<NoiseRingVfx> noiseRings_;
     std::vector<SixthSensePulseVfx> sixthSensePulses_;
 
-    float sixthSenseTimer_ = 0.6f;
+    std::optional<WorldPrompt> activeWorldPrompt_;
+    std::string transientPromptText_;
+    Vec2 transientPromptPos_{};
+    float transientPromptTimer_ = 0.0f;
+
+    float sixthSenseTimer_ = 0.75f;
     std::uint32_t rngState_ = 0x9E3779B9u;
 
-    std::string interactionPrompt_;
-    std::string statusMessage_;
-    float statusTimer_ = 0.0f;
-    float statusDuration_ = 2.6f;
-
     Vec2 mouseRenderPos_{640.0f, 360.0f};
-    float doorCooldownSeconds_ = 0.0f;
-    float transitionFadeAlpha_ = 0.0f;
     bool running_ = false;
 };
 

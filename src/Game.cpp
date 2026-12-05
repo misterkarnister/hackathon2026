@@ -3,7 +3,6 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -11,16 +10,15 @@
 namespace hackathon {
 
 namespace {
-constexpr float kDoorTransitionCooldown = 0.35f;
-constexpr float kTransitionFadeSpeed = 3.2f;
 constexpr float kItemPickupRadius = 52.0f;
 constexpr float kNotePickupRadius = 52.0f;
 constexpr float kInteractiveRadius = 68.0f;
+constexpr float kDoorInteractRadius = 68.0f;
 constexpr float kMeleeCooldownSeconds = 0.42f;
 constexpr float kPistolCooldownSeconds = 0.32f;
 constexpr float kMeleeRustleRadius = 55.0f;
 constexpr float kPistolNoiseRadius = 560.0f;
-constexpr float kSixthSenseInterval = 1.55f;
+constexpr float kSixthSenseInterval = 1.45f;
 
 std::uint32_t nextRandom(std::uint32_t& state) {
     state ^= state << 13;
@@ -78,56 +76,30 @@ bool Game::init(const char* title, int width, int height) {
     hexSystem_.loadCatalog(assets_.resolvePath("data/hexes.txt"));
     notebook_.loadCatalog(assets_.resolvePath("data/notes.txt"));
 
-    if (!loadRooms()) {
+    if (!loadWorldMap()) {
         shutdown();
         return false;
     }
 
+    ui_.showTitleIntro();
     timer_.start();
     running_ = true;
     return true;
 }
 
-bool Game::loadRooms() {
-    struct RoomSource {
-        const char* id;
-        const char* relativePath;
-    };
-
-    constexpr std::array<RoomSource, 4> kRoomSources{{
-        {"safe_room", "data/rooms/safe_room.txt"},
-        {"room_01", "data/rooms/room_01.txt"},
-        {"room_02", "data/rooms/room_02.txt"},
-        {"room_03", "data/rooms/room_03.txt"},
-    }};
-
-    rooms_.clear();
-    for (const auto& src : kRoomSources) {
-        Room room;
-        const auto fullPath = assets_.resolvePath(src.relativePath);
-        if (!room.loadFromFile(src.id, fullPath)) {
-            std::fprintf(stderr,
-                         "[Game] Using generated fallback layout for room '%s'\n",
-                         src.id);
-            room.buildFallbackRoom(src.id);
-        }
-        rooms_.emplace(src.id, std::move(room));
+bool Game::loadWorldMap() {
+    const auto mapPath = assets_.resolvePath("data/world_map.txt");
+    if (!worldMap_.loadFromFile("world_map", mapPath)) {
+        std::fprintf(stderr, "[Game] Falling back to emergency generated map\n");
+        worldMap_.buildFallbackRoom("world_map");
     }
 
-    currentRoomId_ = "room_01";
-    Room* startRoom = currentRoomMutable();
-    if (startRoom == nullptr) {
-        return false;
-    }
-
-    startRoom->markVisited();
-    player_.setPosition(startRoom->defaultSpawnWorld());
+    player_.setPosition(worldMap_.defaultSpawnWorld());
     player_.recalculateHexEffects(hexSystem_);
+    worldMap_.updateVisitedZones(player_.position());
     renderer25d_.snapCamera(player_.position());
-    transitionFadeAlpha_ = 0.75f;
 
-    const std::string windowTitle = "Wszystko ma swoja cene | " + startRoom->name();
-    SDL_SetWindowTitle(window_, windowTitle.c_str());
+    SDL_SetWindowTitle(window_, "Wszystko ma swoja cene");
     return true;
 }
 
@@ -135,64 +107,17 @@ void Game::restartRun() {
     player_.reset();
     hexSystem_.resetActiveHexes();
     notebook_.resetCollected();
-    ui_.resetForNewRun();
+    ui_.resetForNewRun(false);
 
     meleeSlashes_.clear();
     bulletTracers_.clear();
     noiseRings_.clear();
     sixthSensePulses_.clear();
-    interactionPrompt_.clear();
+    activeWorldPrompt_.reset();
+    transientPromptTimer_ = 0.0f;
     lastSelectedSlot_ = 0;
 
-    loadRooms();
-    showStatus("Rozpoczeto nowa probe");
-}
-
-bool Game::switchToRoom(const std::string& roomId, int spawnTileX, int spawnTileY) {
-    const auto it = rooms_.find(roomId);
-    if (it == rooms_.end()) {
-        std::fprintf(stderr, "[Game] Target room '%s' does not exist\n", roomId.c_str());
-        return false;
-    }
-
-    currentRoomId_ = roomId;
-    Room& destination = it->second;
-    destination.markVisited();
-
-    const Vec2 spawnPos = destination.tileCenterWorld(spawnTileX, spawnTileY);
-    player_.setPosition(spawnPos);
-    renderer25d_.snapCamera(spawnPos);
-
-    meleeSlashes_.clear();
-    bulletTracers_.clear();
-    noiseRings_.clear();
-    sixthSensePulses_.clear();
-
-    doorCooldownSeconds_ = kDoorTransitionCooldown;
-    transitionFadeAlpha_ = 0.85f;
-
-    const std::string windowTitle = "Wszystko ma swoja cene | " + destination.name();
-    SDL_SetWindowTitle(window_, windowTitle.c_str());
-    return true;
-}
-
-const Room* Game::currentRoom() const {
-    const auto it = rooms_.find(currentRoomId_);
-    return it == rooms_.end() ? nullptr : &it->second;
-}
-
-Room* Game::currentRoomMutable() {
-    const auto it = rooms_.find(currentRoomId_);
-    return it == rooms_.end() ? nullptr : &it->second;
-}
-
-void Game::showStatus(const std::string& message, float durationSeconds) {
-    if (message.empty()) {
-        return;
-    }
-    statusMessage_ = message;
-    statusDuration_ = std::max(0.2f, durationSeconds);
-    statusTimer_ = statusDuration_;
+    loadWorldMap();
 }
 
 void Game::run() {
@@ -210,7 +135,6 @@ void Game::run() {
 void Game::shutdown() {
     running_ = false;
     timer_.stop();
-    rooms_.clear();
     meleeSlashes_.clear();
     bulletTracers_.clear();
     noiseRings_.clear();
@@ -255,16 +179,8 @@ void Game::handleEvent(const SDL_Event& event) {
         mouseRenderPos_ = Vec2{renderX, renderY};
     }
 
-    // Route input to modal UI when TAB menu, Chest, or Hex Altar is open
     if (ui_.isBlockingGameplay()) {
-        if (Room* room = currentRoomMutable(); room != nullptr) {
-            std::string uiFeedback;
-            ui_.handleEvent(
-                event, renderer_, player_, *room, hexSystem_, notebook_, uiFeedback);
-            if (!uiFeedback.empty()) {
-                showStatus(uiFeedback);
-            }
-        }
+        ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_);
         return;
     }
 
@@ -292,19 +208,12 @@ void Game::handleEvent(const SDL_Event& event) {
             } else if (event.key.key == SDLK_R) {
                 std::string feedback;
                 player_.inventory().reloadPistol(feedback);
-                showStatus(feedback);
-            } else if (event.key.key == SDLK_G) {
-                tryDropSelectedItem();
             } else if (event.key.key >= SDLK_1 && event.key.key <= SDLK_6) {
                 const std::size_t idx =
                     static_cast<std::size_t>(event.key.key - SDLK_1);
                 lastSelectedSlot_ = idx;
                 std::string feedback;
-                if (player_.inventory().equipOrUseSlot(idx, player_, feedback)) {
-                    showStatus(feedback);
-                } else if (!feedback.empty()) {
-                    showStatus(feedback);
-                }
+                player_.inventory().equipOrUseSlot(idx, player_, feedback);
             }
             break;
         }
@@ -340,107 +249,104 @@ void Game::handleEvent(const SDL_Event& event) {
 }
 
 void Game::handleInteractKey() {
-    Room* room = currentRoomMutable();
-    if (room == nullptr || !player_.isAlive()) {
+    if (!player_.isAlive()) {
         return;
     }
 
-    // 1. Safe Room interactive objects (Chest & Hex Altar)
-    if (const InteractiveObject* prop =
-            room->findNearestInteractive(player_.position(), kInteractiveRadius);
+    // 1. Closed physical doors (unlock with key or report keypad requirement)
+    if (WorldDoor* door =
+            worldMap_.findNearestClosedDoor(player_.position(), kDoorInteractRadius);
+        door != nullptr) {
+        const Vec2 doorWorld = worldMap_.tileCenterWorld(door->tileX, door->tileY);
+        if (door->lockType == DoorLockType::Key) {
+            if (player_.inventory().hasKey(door->requiredKeyId)) {
+                door->open = true;
+                transientPromptText_ = "[Drzwi otwarte]";
+                transientPromptPos_ = doorWorld;
+                transientPromptTimer_ = 1.4f;
+            } else {
+                transientPromptText_ = "[Wymagany klucz]";
+                transientPromptPos_ = doorWorld;
+                transientPromptTimer_ = 1.6f;
+            }
+            return;
+        }
+        if (door->lockType == DoorLockType::CodePuzzle) {
+            transientPromptText_ = "[Uzyj zamka szyfrowego obok]";
+            transientPromptPos_ = doorWorld;
+            transientPromptTimer_ = 1.6f;
+            return;
+        }
+    }
+
+    // 2. Interactive props (Chest, Single-Hex Altar, Keypad Puzzle)
+    if (InteractiveObject* prop =
+            worldMap_.findNearestInteractiveMutable(player_.position(), kInteractiveRadius);
         prop != nullptr) {
-        if (prop->kind == InteractiveKind::Chest) {
-            ui_.openChestStorage();
-        } else {
-            ui_.openHexAltar();
+        switch (prop->kind) {
+            case InteractiveKind::Chest:
+                ui_.openChestStorage();
+                return;
+            case InteractiveKind::HexAltar:
+                if (!prop->used) {
+                    ui_.openHexAltar(prop);
+                }
+                return;
+            case InteractiveKind::Keypad:
+                ui_.openKeypadPuzzle(prop);
+                return;
         }
-        return;
     }
 
-    // 2. Collectible Notebook pages
+    // 3. Collectible lore notes -> adds to Notebook and opens Notebook tab for reading
     if (const auto noteIdx =
-            room->findNearestGroundNote(player_.position(), kNotePickupRadius);
+            worldMap_.findNearestGroundNote(player_.position(), kNotePickupRadius);
         noteIdx.has_value()) {
-        const std::string noteId = room->takeGroundNote(*noteIdx);
+        const std::string noteId = worldMap_.takeGroundNote(*noteIdx);
         notebook_.collectNote(noteId);
-        if (const NoteEntry* entry = notebook_.findNote(noteId); entry != nullptr) {
-            showStatus("Zebrano notatke: " + entry->title + " ([TAB] Notatnik)", 3.5f);
+        ui_.openPauseMenuOnTab(MenuTab::Notebook);
+        return;
+    }
+
+    // 4. Ground items
+    if (const auto nearestIdx =
+            worldMap_.findNearestGroundItem(player_.position(), kItemPickupRadius);
+        nearestIdx.has_value()) {
+        const Vec2 itemPos = worldMap_.groundItems()[*nearestIdx].position;
+        ItemInstance& candidate =
+            const_cast<ItemInstance&>(worldMap_.groundItems()[*nearestIdx].item);
+        if (player_.inventory().transferIn(candidate)) {
+            (void)worldMap_.takeGroundItem(*nearestIdx);
+            if (const auto eq = player_.inventory().equippedSlot(); eq.has_value()) {
+                lastSelectedSlot_ = *eq;
+            }
         } else {
-            showStatus("Zebrano strone do Notatnika ([TAB])", 3.5f);
+            transientPromptText_ = "[Pelny ekwipunek - TAB]";
+            transientPromptPos_ = itemPos;
+            transientPromptTimer_ = 1.6f;
         }
-        return;
     }
-
-    // 3. Regular items
-    tryPickupNearestItem();
-}
-
-void Game::tryPickupNearestItem() {
-    Room* room = currentRoomMutable();
-    if (room == nullptr || !player_.isAlive()) {
-        return;
-    }
-
-    const auto nearestIdx =
-        room->findNearestGroundItem(player_.position(), kItemPickupRadius);
-    if (!nearestIdx.has_value()) {
-        return;
-    }
-
-    ItemInstance& candidate =
-        const_cast<ItemInstance&>(room->groundItems()[*nearestIdx].item);
-    const std::string pickedName = candidate.name;
-
-    if (player_.inventory().transferIn(candidate)) {
-        (void)room->takeGroundItem(*nearestIdx);
-        if (const auto eq = player_.inventory().equippedSlot(); eq.has_value()) {
-            lastSelectedSlot_ = *eq;
-        }
-        showStatus("Podniesiono: " + pickedName);
-    } else {
-        showStatus("Ekwipunek pelny [6/6]! Skorzystaj ze Skrzyni lub [G] wyrzuc");
-    }
-}
-
-void Game::tryDropSelectedItem() {
-    Room* room = currentRoomMutable();
-    if (room == nullptr || !player_.isAlive()) {
-        return;
-    }
-
-    const std::size_t targetSlot =
-        player_.inventory().equippedSlot().value_or(lastSelectedSlot_);
-    const auto dropped = player_.inventory().dropSlot(targetSlot);
-    if (!dropped.has_value()) {
-        showStatus("Wybrany slot jest pusty");
-        return;
-    }
-
-    showStatus("Wyrzucono: " + dropped->name);
-    room->spawnGroundItem(player_.position(), *dropped);
 }
 
 void Game::performPrimaryAttack() {
-    Room* room = currentRoomMutable();
-    if (room == nullptr || !player_.canAttack()) {
+    if (!player_.canAttack()) {
         return;
     }
 
     const ItemInstance* weapon = player_.inventory().equippedItem();
     if (weapon == nullptr) {
-        showStatus("Brak wyposazonej broni! Wybierz slot [1-6] lub [TAB]");
         return;
     }
 
     const ItemInstance weaponCopy = *weapon;
     if (weaponCopy.type == ItemType::MeleeWeapon) {
-        performMeleeAttack(weaponCopy, *room);
+        performMeleeAttack(weaponCopy);
     } else if (weaponCopy.type == ItemType::Pistol) {
-        performPistolAttack(weaponCopy, *room);
+        performPistolAttack(weaponCopy);
     }
 }
 
-void Game::performMeleeAttack(const ItemInstance& weapon, Room& room) {
+void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
@@ -454,7 +360,7 @@ void Game::performMeleeAttack(const ItemInstance& weapon, Room& room) {
         0.16f,
     });
 
-    room.emitNoise(player_.position(), kMeleeRustleRadius);
+    worldMap_.emitNoise(player_.position(), kMeleeRustleRadius);
 
     constexpr float kCosHalfArc = 0.52f;
     bool hitAnyEnemy = false;
@@ -463,7 +369,7 @@ void Game::performMeleeAttack(const ItemInstance& weapon, Room& room) {
     const float effectiveDamage =
         weapon.damage * player_.hexBonuses().meleeDamageMultiplier;
 
-    for (auto& enemyPtr : room.enemies()) {
+    for (auto& enemyPtr : worldMap_.enemies()) {
         if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
             continue;
         }
@@ -482,11 +388,11 @@ void Game::performMeleeAttack(const ItemInstance& weapon, Room& room) {
 
         const Vec2 playerCheck{player_.position().x, player_.position().y - 16.0f};
         const Vec2 enemyCheck{enemyPtr->position().x, enemyPtr->position().y - 16.0f};
-        if (!room.hasLineOfSight(playerCheck, enemyCheck)) {
+        if (!worldMap_.hasLineOfSight(playerCheck, enemyCheck)) {
             continue;
         }
 
-        enemyPtr->takeDamage(effectiveDamage, aimDir * 240.0f, room);
+        enemyPtr->takeDamage(effectiveDamage, aimDir * 240.0f, worldMap_);
         hitAnyEnemy = true;
         if (!enemyPtr->isAlive()) {
             ++killsCount;
@@ -500,15 +406,14 @@ void Game::performMeleeAttack(const ItemInstance& weapon, Room& room) {
     if (hitAnyEnemy && player_.shouldConsumeMeleeDurability()) {
         bool broken = false;
         player_.inventory().damageEquippedMelee(broken);
-        if (broken) {
-            showStatus("Bron biala pekla po uderzeniu!");
-        }
     }
 }
 
-void Game::performPistolAttack(const ItemInstance& weapon, Room& room) {
+void Game::performPistolAttack(const ItemInstance& weapon) {
     if (!player_.inventory().consumeEquippedPistolAmmo()) {
-        showStatus("Pusty magazynek! Wcisnij [R] aby przeladowac");
+        transientPromptText_ = "[Pusto - R przeladuj]";
+        transientPromptPos_ = player_.position();
+        transientPromptTimer_ = 1.2f;
         return;
     }
 
@@ -516,13 +421,14 @@ void Game::performPistolAttack(const ItemInstance& weapon, Room& room) {
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
     const Vec2 aimDir = player_.aimDirection();
-    const float wallDist = room.raycastWallDistance(shotOrigin, aimDir, weapon.range);
+    const float wallDist =
+        worldMap_.raycastWallDistance(shotOrigin, aimDir, weapon.range);
 
     float closestHitDist = wallDist;
     Enemy* hitEnemy = nullptr;
     constexpr float kEnemyHitRadius = 21.0f;
 
-    for (auto& enemyPtr : room.enemies()) {
+    for (auto& enemyPtr : worldMap_.enemies()) {
         if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
             continue;
         }
@@ -547,7 +453,7 @@ void Game::performPistolAttack(const ItemInstance& weapon, Room& room) {
     if (hitEnemy != nullptr) {
         const float effectiveDmg =
             weapon.damage * player_.hexBonuses().pistolDamageMultiplier;
-        hitEnemy->takeDamage(effectiveDmg, aimDir * 310.0f, room);
+        hitEnemy->takeDamage(effectiveDmg, aimDir * 310.0f, worldMap_);
         if (!hitEnemy->isAlive() && player_.hexBonuses().healOnKill > 0.0f) {
             player_.heal(player_.hexBonuses().healOnKill);
         }
@@ -563,7 +469,7 @@ void Game::performPistolAttack(const ItemInstance& weapon, Room& room) {
 
     const float effectiveNoise =
         kPistolNoiseRadius * player_.hexBonuses().pistolNoiseMultiplier;
-    room.emitNoise(player_.position(), effectiveNoise);
+    worldMap_.emitNoise(player_.position(), effectiveNoise);
     noiseRings_.push_back(NoiseRingVfx{
         player_.position(),
         effectiveNoise,
@@ -609,13 +515,19 @@ void Game::updateVfx(float dt) {
     std::erase_if(sixthSensePulses_,
                   [](const SixthSensePulseVfx& p) { return p.timer <= 0.0f; });
 
-    if (statusTimer_ > 0.0f) {
-        statusTimer_ = std::max(0.0f, statusTimer_ - dt);
+    if (transientPromptTimer_ > 0.0f) {
+        transientPromptTimer_ = std::max(0.0f, transientPromptTimer_ - dt);
     }
 }
 
-void Game::updateSixthSense(float dt, const Room& room) {
-    if (!player_.isAlive() || room.isSafeRoom()) {
+void Game::updateSixthSense(float dt) {
+    if (!player_.isAlive()) {
+        return;
+    }
+
+    // If a Hex disabled Sixth Sense completely, no circles appear
+    if (player_.senses().sixthSenseDisabled) {
+        sixthSensePulses_.clear();
         return;
     }
 
@@ -627,9 +539,9 @@ void Game::updateSixthSense(float dt, const Room& room) {
 
     const float maxRange = player_.senses().sixthSenseRange;
     const float maxRangeSq = maxRange * maxRange;
-    const Vec2 playerEye{player_.position().x, player_.position().y - 16.0f};
 
-    for (const auto& enemyPtr : room.enemies()) {
+    // Emit pulsing circles from enemies located OUTSIDE the flashlight cone
+    for (const auto& enemyPtr : worldMap_.enemies()) {
         if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
             continue;
         }
@@ -638,42 +550,106 @@ void Game::updateSixthSense(float dt, const Room& room) {
             continue;
         }
 
-        const Vec2 enemyEye{enemyPtr->position().x, enemyPtr->position().y - 16.0f};
-        // Sixth Sense specifically reveals hidden threats behind walls!
-        if (!room.hasLineOfSight(playerEye, enemyEye)) {
+        if (!Renderer25D::isPointInFlashlightCone(
+                worldMap_, player_, enemyPtr->position())) {
             sixthSensePulses_.push_back(SixthSensePulseVfx{
                 enemyPtr->position(),
-                44.0f,
-                1.15f,
-                1.15f,
+                58.0f,
+                1.30f,
+                1.30f,
             });
         }
     }
 
-    // Debuff: phantom hallucination pulses behind walls when Sixth Sense is cursed
-    if (player_.senses().sixthSenseHallucinations && room.width() > 2 &&
-        room.height() > 2) {
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            const int rx = 1 + static_cast<int>(nextRandom(rngState_) %
-                                                static_cast<std::uint32_t>(room.width() - 2));
-            const int ry = 1 + static_cast<int>(nextRandom(rngState_) %
-                                                static_cast<std::uint32_t>(room.height() - 2));
-            if (room.tileAt(rx, ry) != TileType::Floor) {
+    // Hallucination debuff: spawn false pulses at random dark floor locations
+    if (player_.senses().sixthSenseHallucinations) {
+        const int baseTx = static_cast<int>(player_.position().x / Room::kTileSize);
+        const int baseTy = static_cast<int>(player_.position().y / Room::kTileSize);
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            const int offsetX =
+                static_cast<int>(nextRandom(rngState_) % 11u) - 5;
+            const int offsetY =
+                static_cast<int>(nextRandom(rngState_) % 11u) - 5;
+            const int rx = baseTx + offsetX;
+            const int ry = baseTy + offsetY;
+            if (worldMap_.tileAt(rx, ry) != TileType::Floor) {
                 continue;
             }
-            const Vec2 fakePos = room.tileCenterWorld(rx, ry);
+            const Vec2 fakePos = worldMap_.tileCenterWorld(rx, ry);
             const float dSq = (fakePos - player_.position()).lengthSquared();
-            if (dSq > 95.0f * 95.0f && dSq <= maxRangeSq &&
-                !room.hasLineOfSight(playerEye, fakePos)) {
+            if (dSq > 110.0f * 110.0f && dSq <= maxRangeSq &&
+                !Renderer25D::isPointInFlashlightCone(worldMap_, player_, fakePos)) {
                 sixthSensePulses_.push_back(SixthSensePulseVfx{
                     fakePos,
-                    44.0f,
-                    1.15f,
-                    1.15f,
+                    58.0f,
+                    1.30f,
+                    1.30f,
                 });
                 break;
             }
         }
+    }
+}
+
+void Game::updateWorldPrompt() {
+    activeWorldPrompt_.reset();
+    if (!player_.isAlive()) {
+        return;
+    }
+
+    if (transientPromptTimer_ > 0.0f) {
+        activeWorldPrompt_ = WorldPrompt{transientPromptPos_, transientPromptText_};
+        return;
+    }
+
+    if (const WorldDoor* door =
+            worldMap_.findNearestClosedDoor(player_.position(), kDoorInteractRadius);
+        door != nullptr) {
+        const Vec2 doorPos = worldMap_.tileCenterWorld(door->tileX, door->tileY);
+        if (door->lockType == DoorLockType::Key) {
+            if (player_.inventory().hasKey(door->requiredKeyId)) {
+                activeWorldPrompt_ = WorldPrompt{doorPos, "[E] Otworz kluczem"};
+            } else {
+                activeWorldPrompt_ = WorldPrompt{
+                    doorPos,
+                    door->lockHint.empty() ? "[Zamkniete]" : ("[" + door->lockHint + "]"),
+                };
+            }
+        } else if (door->lockType == DoorLockType::CodePuzzle) {
+            activeWorldPrompt_ = WorldPrompt{doorPos, "[Zamkniete kodem]"};
+        }
+        return;
+    }
+
+    if (const InteractiveObject* prop =
+            worldMap_.findNearestInteractive(player_.position(), kInteractiveRadius);
+        prop != nullptr) {
+        if (prop->kind == InteractiveKind::Chest) {
+            activeWorldPrompt_ = WorldPrompt{prop->position, "[E] Skrzynia"};
+        } else if (prop->kind == InteractiveKind::HexAltar && !prop->used) {
+            activeWorldPrompt_ = WorldPrompt{prop->position, "[E] Oltarz Hexu"};
+        } else if (prop->kind == InteractiveKind::Keypad) {
+            activeWorldPrompt_ = WorldPrompt{
+                prop->position,
+                prop->solved ? "[Zamek otwarty]" : "[E] Zamek Szyfrowy",
+            };
+        }
+        return;
+    }
+
+    if (const auto noteIdx =
+            worldMap_.findNearestGroundNote(player_.position(), kNotePickupRadius);
+        noteIdx.has_value()) {
+        activeWorldPrompt_ =
+            WorldPrompt{worldMap_.groundNotes()[*noteIdx].position, "[E] Notatka"};
+        return;
+    }
+
+    if (const auto itemIdx =
+            worldMap_.findNearestGroundItem(player_.position(), kItemPickupRadius);
+        itemIdx.has_value()) {
+        const auto& gItem = worldMap_.groundItems()[*itemIdx];
+        activeWorldPrompt_ = WorldPrompt{gItem.position, "[E] " + gItem.item.name};
     }
 }
 
@@ -683,126 +659,53 @@ void Game::update(double deltaSeconds) {
     ui_.updateVisuals(dt);
     updateMousePosition();
 
-    // Pause world simulation when TAB menu, Chest, or Hex Altar is open
     if (ui_.isBlockingGameplay()) {
-        if (statusTimer_ > 0.0f) {
-            statusTimer_ = std::max(0.0f, statusTimer_ - dt);
-        }
         return;
-    }
-
-    if (doorCooldownSeconds_ > 0.0f) {
-        doorCooldownSeconds_ = std::max(0.0f, doorCooldownSeconds_ - dt);
-    }
-    if (transitionFadeAlpha_ > 0.0f) {
-        transitionFadeAlpha_ =
-            std::max(0.0f, transitionFadeAlpha_ - kTransitionFadeSpeed * dt);
     }
 
     updateVfx(dt);
-    interactionPrompt_.clear();
-
-    Room* room = currentRoomMutable();
-    if (room == nullptr) {
-        return;
-    }
 
     const bool* keyboardState = SDL_GetKeyboardState(nullptr);
     player_.handleInput(keyboardState);
-    player_.update(dt, *room);
+    player_.update(dt, worldMap_);
 
-    for (auto& enemyPtr : room->enemies()) {
-        if (enemyPtr != nullptr && enemyPtr->isAlive()) {
-            enemyPtr->update(dt, player_, *room);
+    worldMap_.updateVisitedZones(player_.position());
+
+    // Update nearby enemies on the continuous map
+    constexpr float kEnemyActiveRadiusSq = 1350.0f * 1350.0f;
+    for (auto& enemyPtr : worldMap_.enemies()) {
+        if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
+            continue;
+        }
+        if ((enemyPtr->position() - player_.position()).lengthSquared() <=
+            kEnemyActiveRadiusSq) {
+            enemyPtr->update(dt, player_, worldMap_);
         }
     }
 
-    updateSixthSense(dt, *room);
-
-    if (player_.isAlive()) {
-        if (const InteractiveObject* prop =
-                room->findNearestInteractive(player_.position(), kInteractiveRadius);
-            prop != nullptr) {
-            interactionPrompt_ = prop->kind == InteractiveKind::Chest
-                                     ? "[E] Otworz Skrzynie Depozytowa"
-                                     : "[E] Zbadaj Oltarz Hexow";
-        } else if (const auto noteIdx =
-                       room->findNearestGroundNote(player_.position(), kNotePickupRadius);
-                   noteIdx.has_value()) {
-            const std::string& nid = room->groundNotes()[*noteIdx].noteId;
-            const NoteEntry* entry = notebook_.findNote(nid);
-            interactionPrompt_ =
-                "[E] Przeczytaj notatke: " +
-                (entry != nullptr ? entry->title : std::string("Strona dziennika"));
-        } else if (const auto itemIdx =
-                       room->findNearestGroundItem(player_.position(), kItemPickupRadius);
-                   itemIdx.has_value()) {
-            interactionPrompt_ =
-                "[E] Podnies: " + room->groundItems()[*itemIdx].item.name;
-        }
-
-        if (doorCooldownSeconds_ <= 0.0f) {
-            if (DoorLink* door = room->findTriggeredDoorMutable(player_.collider());
-                door != nullptr) {
-                if (!door->unlocked) {
-                    if (player_.inventory().hasKey(door->requiredKeyId)) {
-                        door->unlocked = true;
-                        showStatus("Otwarto zamkniete drzwi kluczem!");
-                    } else {
-                        interactionPrompt_ =
-                            "[Drzwi zamkniete - wymagany klucz: " + door->requiredKeyId + "]";
-                    }
-                }
-
-                if (door->unlocked) {
-                    const std::string targetId = door->targetRoomId;
-                    const int targetX = door->targetTileX;
-                    const int targetY = door->targetTileY;
-                    switchToRoom(targetId, targetX, targetY);
-                    room = currentRoomMutable();
-                    if (room == nullptr) {
-                        return;
-                    }
-                }
-            }
-        }
-    }
+    updateSixthSense(dt);
+    updateWorldPrompt();
 
     renderer25d_.updateCamera(player_.position(), mouseRenderPos_, dt);
     player_.updateAim(renderer25d_.screenToWorld(mouseRenderPos_));
 }
 
 void Game::render() {
-    const Room* room = currentRoom();
-    if (room == nullptr) {
-        return;
-    }
-
-    const float statusAlpha =
-        statusTimer_ > 0.0f ? std::min(1.0f, statusTimer_ / 0.5f) : 0.0f;
-
     const SceneOverlayState overlay{
         &meleeSlashes_,
         &bulletTracers_,
         &noiseRings_,
         &sixthSensePulses_,
-        ui_.isBlockingGameplay() ? std::string{} : interactionPrompt_,
-        statusMessage_,
-        statusAlpha,
-        transitionFadeAlpha_,
+        (!ui_.isBlockingGameplay() && activeWorldPrompt_.has_value())
+            ? &(*activeWorldPrompt_)
+            : nullptr,
         ui_.isBlockingGameplay(),
     };
 
-    renderer25d_.renderScene(*room, player_, assets_, mouseRenderPos_, overlay);
+    renderer25d_.renderScene(worldMap_, player_, assets_, mouseRenderPos_, overlay);
 
     if (ui_.isBlockingGameplay()) {
-        ui_.render(renderer_,
-                   assets_,
-                   player_,
-                   rooms_,
-                   currentRoomId_,
-                   hexSystem_,
-                   notebook_);
+        ui_.render(renderer_, assets_, player_, worldMap_, hexSystem_, notebook_);
     }
 
     SDL_RenderPresent(renderer_);

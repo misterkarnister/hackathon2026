@@ -86,6 +86,11 @@ bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
             if (iss >> flag) {
                 current.causesHallucinations = (flag != 0);
             }
+        } else if (key == "disable_sixth_sense") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.disablesSixthSense = (flag != 0);
+            }
         } else if (key == "melee_dmg_mult") {
             iss >> current.meleeDamageMultiplier;
         } else if (key == "melee_reinforced") {

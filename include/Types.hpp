@@ -70,6 +70,7 @@ struct PlayerSenses {
     float maxHealth = kBaseMaxHealth;
     float sixthSenseRange = kBaseSixthSenseRange;
     bool sixthSenseHallucinations = false;
+    bool sixthSenseDisabled = false;
 };
 
 struct PlayerHexBonuses {

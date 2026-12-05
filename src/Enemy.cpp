@@ -89,14 +89,14 @@ AABB Enemy::colliderAt(Vec2 feetPos) {
 void Enemy::moveWithCollisions(Vec2 step, const Room& room) {
     if (std::abs(step.x) > 0.0f) {
         const Vec2 candidateX{position_.x + step.x, position_.y};
-        if (!room.collidesWithWalls(colliderAt(candidateX))) {
+        if (!room.collidesWithWalls(colliderAt(candidateX), true)) {
             position_.x = candidateX.x;
         }
     }
 
     if (std::abs(step.y) > 0.0f) {
         const Vec2 candidateY{position_.x, position_.y + step.y};
-        if (!room.collidesWithWalls(colliderAt(candidateY))) {
+        if (!room.collidesWithWalls(colliderAt(candidateY), true)) {
             position_.y = candidateY.y;
         }
     }
@@ -142,7 +142,7 @@ void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
     updateTimersAndKnockback(deltaSeconds, room);
     idlePhase_ += deltaSeconds * 1.8f;
 
-    if (!player.isAlive()) {
+    if (!player.isAlive() || room.isSafeZoneAt(player.position())) {
         state_ = EnemyState::Idle;
         return;
     }

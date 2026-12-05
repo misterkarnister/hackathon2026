@@ -11,27 +11,30 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 namespace hackathon {
 
 class AssetManager;
 class HexSystem;
+struct InteractiveObject;
 class Notebook;
 class Player;
 class Room;
 
 enum class UiMode : std::uint8_t {
     None = 0,
+    TitleIntro,
     PauseMenu,
     ChestStorage,
     HexAltar,
+    KeypadPuzzle,
 };
 
 enum class MenuTab : std::uint8_t {
     Inventory = 0,
     Map = 1,
     Notebook = 2,
+    Controls = 3,
 };
 
 class UiSystem {
@@ -40,7 +43,8 @@ public:
 
     UiSystem() = default;
 
-    void resetForNewRun();
+    void showTitleIntro();
+    void resetForNewRun(bool showIntro);
     void updateVisuals(float deltaSeconds);
 
     [[nodiscard]] UiMode mode() const { return mode_; }
@@ -49,55 +53,50 @@ public:
     void togglePauseMenu();
     void openPauseMenuOnTab(MenuTab tab);
     void openChestStorage();
-    void openHexAltar();
+    void openHexAltar(InteractiveObject* altarProp);
+    void openKeypadPuzzle(InteractiveObject* keypadProp);
     void closeAll();
 
     void handleEvent(const SDL_Event& event,
                      SDL_Renderer* renderer,
                      Player& player,
-                     Room& currentRoom,
+                     Room& worldMap,
                      HexSystem& hexSystem,
-                     const Notebook& notebook,
-                     std::string& outFeedback);
+                     const Notebook& notebook);
 
     void render(SDL_Renderer* renderer,
                 const AssetManager& assets,
                 const Player& player,
-                const std::unordered_map<std::string, Room>& rooms,
-                const std::string& currentRoomId,
+                const Room& worldMap,
                 const HexSystem& hexSystem,
                 const Notebook& notebook);
 
 private:
     bool transferItemToChest(ItemInstance& inOutItem);
     void cycleTab(int direction);
+    void submitKeypadInput(Room& worldMap);
 
     void handlePauseMenuClick(Vec2 mousePos,
                               int viewW,
                               int viewH,
                               Player& player,
-                              Room& currentRoom,
-                              const Notebook& notebook,
-                              std::string& outFeedback);
-    void handleChestClick(Vec2 mousePos,
-                          int viewW,
-                          int viewH,
-                          Player& player,
-                          std::string& outFeedback);
+                              Room& worldMap,
+                              const Notebook& notebook);
+    void handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& player);
     void handleHexAltarClick(Vec2 mousePos,
                              int viewW,
                              int viewH,
                              Player& player,
-                             HexSystem& hexSystem,
-                             std::string& outFeedback);
+                             HexSystem& hexSystem);
+    void handleKeypadClick(Vec2 mousePos, int viewW, int viewH, Room& worldMap);
 
+    void renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH);
     void renderPauseMenu(SDL_Renderer* renderer,
                          int viewW,
                          int viewH,
                          const AssetManager& assets,
                          const Player& player,
-                         const std::unordered_map<std::string, Room>& rooms,
-                         const std::string& currentRoomId,
+                         const Room& worldMap,
                          const HexSystem& hexSystem,
                          const Notebook& notebook);
     void renderInventoryTab(SDL_Renderer* renderer,
@@ -111,11 +110,11 @@ private:
     void renderMapTab(SDL_Renderer* renderer,
                       const SDL_FRect& contentRect,
                       const Player& player,
-                      const std::unordered_map<std::string, Room>& rooms,
-                      const std::string& currentRoomId);
+                      const Room& worldMap);
     void renderNotebookTab(SDL_Renderer* renderer,
                            const SDL_FRect& contentRect,
                            const Notebook& notebook);
+    void renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& contentRect);
 
     void renderChestModal(SDL_Renderer* renderer,
                           int viewW,
@@ -126,6 +125,7 @@ private:
                              int viewW,
                              int viewH,
                              const HexSystem& hexSystem);
+    void renderKeypadModal(SDL_Renderer* renderer, int viewW, int viewH);
 
     void drawText(SDL_Renderer* renderer,
                   float x,
@@ -133,26 +133,37 @@ private:
                   float scale,
                   ColorRGBA color,
                   const std::string& text) const;
-    void drawWrappedText(SDL_Renderer* renderer,
-                         float x,
-                         float y,
-                         float maxWidth,
-                         float lineHeight,
-                         float scale,
-                         ColorRGBA color,
-                         const std::string& text) const;
+    void drawCenteredText(SDL_Renderer* renderer,
+                          float centerX,
+                          float y,
+                          float scale,
+                          ColorRGBA color,
+                          const std::string& text) const;
+    float drawWrappedText(SDL_Renderer* renderer,
+                          float x,
+                          float y,
+                          float maxWidth,
+                          float lineHeight,
+                          float scale,
+                          ColorRGBA color,
+                          const std::string& text,
+                          bool centerLines = false) const;
     void drawItemIcon(SDL_Renderer* renderer,
                       const AssetManager& assets,
                       const ItemInstance& item,
                       const SDL_FRect& rect) const;
 
-    UiMode mode_ = UiMode::None;
+    UiMode mode_ = UiMode::TitleIntro;
     MenuTab activeTab_ = MenuTab::Inventory;
 
     std::size_t selectedInvSlot_ = 0;
     std::size_t selectedNoteIndex_ = 0;
     std::string examineText_;
     std::string modalFeedback_;
+
+    InteractiveObject* activeAltar_ = nullptr;
+    InteractiveObject* activeKeypad_ = nullptr;
+    std::string keypadInput_;
 
     float uiPulseTime_ = 0.0f;
     std::array<std::optional<ItemInstance>, kChestCapacity> chestSlots_{};

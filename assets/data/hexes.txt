@@ -1,22 +1,33 @@
 # Hex Definitions - "Wszystko ma swoja cene"
-# Permanent Safe Room pacts: sacrifice one of the 4 Senses for a powerful permanent boon.
+# Each HexAltar on the map is bound to ONE specific Hex ID and becomes permanently extinguished once used.
 
 hex_begin slepa_furia
 name Pakt Slepej Furii
-price WIDZENIE -38% (znacznie krotszy zasieg latarki)
+price WIDZENIE -38% (znacznie krotszy snop latarki w ciemnosci)
 boon Bron biala zadaje +80% obrazen i zuzywa sie 2x wolniej
 vision_mult 0.62
 melee_dmg_mult 1.80
 melee_reinforced 1
 hex_end
 
+hex_begin rozdwojona_jazn
+name Pakt Rozdwojonej Jazni
+price SZOSTY ZMYSL: w ciemnosci pojawiaja sie falszywe pulsujace okregi
+boon Zasieg Szostego Zmyslu +65% oraz +15 HP za kazdego zabitego wroga
+sixth_sense_mult 1.65
+hallucinations 1
+heal_on_kill 15
+hex_end
+
 hex_begin olowiane_nogi
 name Pakt Olowianych Nog
-price PREDKOSC -28% (ciezszy, wolniejszy krok)
-boon Pistolet zadaje +65% obrazen i generuje o 40% mniejszy halas
+price PREDKOSC -28% (wolniejszy krok) oraz ZANIK 6. Zmyslu
+boon Pistolet +75% obrazen, -45% halasu strzalu oraz +20 Max HP
 speed_mult 0.72
-pistol_dmg_mult 1.65
-pistol_noise_mult 0.60
+disable_sixth_sense 1
+pistol_dmg_mult 1.75
+pistol_noise_mult 0.55
+max_hp_delta 20
 hex_end
 
 hex_begin krwawe_szklo
@@ -26,13 +37,4 @@ boon Widzenie +42% zasiegu latarki oraz Predkosc chodu +24%
 max_hp_delta -35
 vision_mult 1.42
 speed_mult 1.24
-hex_end
-
-hex_begin rozdwojona_jazn
-name Pakt Rozdwojonej Jazni
-price SZOSTY ZMYSL: nawiedzaja Cie falszywe czerwone pulsy za scianami
-boon Zasieg Szostego Zmyslu +65% oraz +14 HP za kazdego zabitego wroga
-sixth_sense_mult 1.65
-hallucinations 1
-heal_on_kill 14
 hex_end

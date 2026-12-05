@@ -20,8 +20,19 @@ namespace hackathon {
 namespace {
 
 SDL_FRect computePanelRect(int viewW, int viewH) {
-    const float w = std::min(1040.0f, static_cast<float>(viewW) - 64.0f);
-    const float h = std::min(620.0f, static_cast<float>(viewH) - 64.0f);
+    const float w = std::min(1060.0f, static_cast<float>(viewW) - 56.0f);
+    const float h = std::min(630.0f, static_cast<float>(viewH) - 56.0f);
+    return SDL_FRect{
+        (static_cast<float>(viewW) - w) * 0.5f,
+        (static_cast<float>(viewH) - h) * 0.5f,
+        w,
+        h,
+    };
+}
+
+SDL_FRect computeCompactModalRect(int viewW, int viewH, float desiredW, float desiredH) {
+    const float w = std::min(desiredW, static_cast<float>(viewW) - 48.0f);
+    const float h = std::min(desiredH, static_cast<float>(viewH) - 48.0f);
     return SDL_FRect{
         (static_cast<float>(viewW) - w) * 0.5f,
         (static_cast<float>(viewH) - h) * 0.5f,
@@ -34,31 +45,25 @@ bool pointInRect(Vec2 p, const SDL_FRect& r) {
     return p.x >= r.x && p.x <= (r.x + r.w) && p.y >= r.y && p.y <= (r.y + r.h);
 }
 
-// Synthetic P-Q-R-S-T heartbeat waveform on normalized cycle phase [0, 1)
 float evaluateEkgWave(float phase) {
     phase = phase - std::floor(phase);
     if (phase > 0.10f && phase < 0.18f) {
-        // P wave
         const float t = (phase - 0.14f) / 0.04f;
         return 0.18f * std::exp(-t * t * 2.5f);
     }
     if (phase >= 0.22f && phase < 0.25f) {
-        // Q dip
         const float t = (phase - 0.235f) / 0.015f;
         return -0.22f * std::exp(-t * t * 3.0f);
     }
     if (phase >= 0.25f && phase < 0.30f) {
-        // Sharp R spike
         const float t = (phase - 0.275f) / 0.016f;
         return 0.95f * std::exp(-t * t * 3.5f);
     }
     if (phase >= 0.30f && phase < 0.34f) {
-        // S dip
         const float t = (phase - 0.315f) / 0.015f;
         return -0.34f * std::exp(-t * t * 3.0f);
     }
     if (phase >= 0.42f && phase < 0.56f) {
-        // T wave
         const float t = (phase - 0.49f) / 0.05f;
         return 0.26f * std::exp(-t * t * 2.2f);
     }
@@ -99,7 +104,7 @@ std::string buildExamineDetails(const ItemInstance& item) {
             break;
         case ItemType::Key:
             std::snprintf(
-                stats, sizeof(stats), " [Pasuje do zamka: %s]", item.keyId.c_str());
+                stats, sizeof(stats), " [Otwiera zamek: %s]", item.keyId.c_str());
             break;
     }
     return item.name + ": " + item.description + stats;
@@ -107,13 +112,20 @@ std::string buildExamineDetails(const ItemInstance& item) {
 
 } // namespace
 
-void UiSystem::resetForNewRun() {
-    mode_ = UiMode::None;
+void UiSystem::showTitleIntro() {
+    mode_ = UiMode::TitleIntro;
+}
+
+void UiSystem::resetForNewRun(bool showIntro) {
+    mode_ = showIntro ? UiMode::TitleIntro : UiMode::None;
     activeTab_ = MenuTab::Inventory;
     selectedInvSlot_ = 0;
     selectedNoteIndex_ = 0;
     examineText_.clear();
     modalFeedback_.clear();
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
+    keypadInput_.clear();
     for (auto& slotOpt : chestSlots_) {
         slotOpt.reset();
     }
@@ -125,37 +137,63 @@ void UiSystem::updateVisuals(float deltaSeconds) {
 
 void UiSystem::togglePauseMenu() {
     if (mode_ == UiMode::PauseMenu) {
-        mode_ = UiMode::None;
+        closeAll();
     } else {
+        activeAltar_ = nullptr;
+        activeKeypad_ = nullptr;
         mode_ = UiMode::PauseMenu;
         modalFeedback_.clear();
     }
 }
 
 void UiSystem::openPauseMenuOnTab(MenuTab tab) {
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
     mode_ = UiMode::PauseMenu;
     activeTab_ = tab;
     modalFeedback_.clear();
 }
 
 void UiSystem::openChestStorage() {
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
     mode_ = UiMode::ChestStorage;
     modalFeedback_ = "Kliknij przedmiot, aby przeniesc miedzy Ekwipunkiem a Skrzynia.";
 }
 
-void UiSystem::openHexAltar() {
+void UiSystem::openHexAltar(InteractiveObject* altarProp) {
+    if (altarProp == nullptr || altarProp->used) {
+        return;
+    }
+    activeAltar_ = altarProp;
+    activeKeypad_ = nullptr;
     mode_ = UiMode::HexAltar;
-    modalFeedback_ = "Kazdy pakt jest nieodwracalny. Wybierz madrze.";
+    modalFeedback_ = "Ten oltarz oferuje jeden nieodwracalny pakt.";
+}
+
+void UiSystem::openKeypadPuzzle(InteractiveObject* keypadProp) {
+    if (keypadProp == nullptr) {
+        return;
+    }
+    activeKeypad_ = keypadProp;
+    activeAltar_ = nullptr;
+    keypadInput_.clear();
+    mode_ = UiMode::KeypadPuzzle;
+    modalFeedback_ = keypadProp->solved
+                         ? "Zamek zostal juz odblokowany."
+                         : "Wprowadz kod z zebranych notatek (cyfry lub mysz).";
 }
 
 void UiSystem::closeAll() {
     mode_ = UiMode::None;
+    activeAltar_ = nullptr;
+    activeKeypad_ = nullptr;
     modalFeedback_.clear();
 }
 
 void UiSystem::cycleTab(int direction) {
     const int current = static_cast<int>(activeTab_);
-    const int next = (current + direction + 3) % 3;
+    const int next = (current + direction + 4) % 4;
     activeTab_ = static_cast<MenuTab>(next);
     modalFeedback_.clear();
 }
@@ -186,14 +224,46 @@ bool UiSystem::transferItemToChest(ItemInstance& inOutItem) {
     return false;
 }
 
+void UiSystem::submitKeypadInput(Room& worldMap) {
+    if (activeKeypad_ == nullptr) {
+        return;
+    }
+    if (activeKeypad_->solved) {
+        closeAll();
+        return;
+    }
+
+    if (keypadInput_ == activeKeypad_->passCode) {
+        activeKeypad_->solved = true;
+        worldMap.unlockDoorsByTag(activeKeypad_->targetDoorTag);
+        closeAll();
+    } else {
+        modalFeedback_ = "BLEDNY KOD! Sprawdz wskazowki w Notatniku [TAB].";
+        keypadInput_.clear();
+    }
+}
+
 void UiSystem::handleEvent(const SDL_Event& event,
                            SDL_Renderer* renderer,
                            Player& player,
-                           Room& currentRoom,
+                           Room& worldMap,
                            HexSystem& hexSystem,
-                           const Notebook& notebook,
-                           std::string& outFeedback) {
+                           const Notebook& notebook) {
     if (mode_ == UiMode::None) {
+        return;
+    }
+
+    if (mode_ == UiMode::TitleIntro) {
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+            const SDL_Keycode key = event.key.key;
+            if (key == SDLK_RETURN || key == SDLK_SPACE || key == SDLK_E ||
+                key == SDLK_TAB || key == SDLK_ESCAPE) {
+                closeAll();
+            }
+        } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                   event.button.button == SDL_BUTTON_LEFT) {
+            closeAll();
+        }
         return;
     }
 
@@ -203,6 +273,40 @@ void UiSystem::handleEvent(const SDL_Event& event,
         if (key == SDLK_TAB || key == SDLK_ESCAPE) {
             closeAll();
             return;
+        }
+
+        if (mode_ == UiMode::KeypadPuzzle) {
+            if (key >= SDLK_0 && key <= SDLK_9) {
+                if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
+                    keypadInput_.size() < activeKeypad_->passCode.size()) {
+                    keypadInput_.push_back(static_cast<char>('0' + (key - SDLK_0)));
+                }
+                return;
+            }
+            if (key >= SDLK_KP_1 && key <= SDLK_KP_9) {
+                if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
+                    keypadInput_.size() < activeKeypad_->passCode.size()) {
+                    keypadInput_.push_back(static_cast<char>('1' + (key - SDLK_KP_1)));
+                }
+                return;
+            }
+            if (key == SDLK_KP_0) {
+                if (activeKeypad_ != nullptr && !activeKeypad_->solved &&
+                    keypadInput_.size() < activeKeypad_->passCode.size()) {
+                    keypadInput_.push_back('0');
+                }
+                return;
+            }
+            if (key == SDLK_BACKSPACE) {
+                if (!keypadInput_.empty()) {
+                    keypadInput_.pop_back();
+                }
+                return;
+            }
+            if (key == SDLK_RETURN || key == SDLK_KP_ENTER) {
+                submitKeypadInput(worldMap);
+                return;
+            }
         }
 
         if (mode_ == UiMode::ChestStorage || mode_ == UiMode::HexAltar) {
@@ -245,7 +349,6 @@ void UiSystem::handleEvent(const SDL_Event& event,
                     std::string fb;
                     player.inventory().equipOrUseSlot(selectedInvSlot_, player, fb);
                     modalFeedback_ = fb;
-                    outFeedback = fb;
                 }
             }
         }
@@ -261,18 +364,22 @@ void UiSystem::handleEvent(const SDL_Event& event,
         SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
 
         const Vec2 clickPos{rx, ry};
-        if (mode_ == UiMode::PauseMenu) {
-            handlePauseMenuClick(clickPos,
-                                 viewW,
-                                 viewH,
-                                 player,
-                                 currentRoom,
-                                 notebook,
-                                 outFeedback);
-        } else if (mode_ == UiMode::ChestStorage) {
-            handleChestClick(clickPos, viewW, viewH, player, outFeedback);
-        } else if (mode_ == UiMode::HexAltar) {
-            handleHexAltarClick(clickPos, viewW, viewH, player, hexSystem, outFeedback);
+        switch (mode_) {
+            case UiMode::PauseMenu:
+                handlePauseMenuClick(clickPos, viewW, viewH, player, worldMap, notebook);
+                break;
+            case UiMode::ChestStorage:
+                handleChestClick(clickPos, viewW, viewH, player);
+                break;
+            case UiMode::HexAltar:
+                handleHexAltarClick(clickPos, viewW, viewH, player, hexSystem);
+                break;
+            case UiMode::KeypadPuzzle:
+                handleKeypadClick(clickPos, viewW, viewH, worldMap);
+                break;
+            case UiMode::None:
+            case UiMode::TitleIntro:
+                break;
         }
     }
 }
@@ -281,23 +388,20 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
                                     int viewW,
                                     int viewH,
                                     Player& player,
-                                    Room& currentRoom,
-                                    const Notebook& notebook,
-                                    std::string& outFeedback) {
+                                    Room& worldMap,
+                                    const Notebook& notebook) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
 
-    // Close button top-right
     const SDL_FRect closeBtn{panel.x + panel.w - 118.0f, panel.y + 12.0f, 104.0f, 34.0f};
     if (pointInRect(mousePos, closeBtn)) {
         closeAll();
         return;
     }
 
-    // 3 Top Tab headers
-    const float tabW = 210.0f;
-    for (int t = 0; t < 3; ++t) {
+    const float tabW = 178.0f;
+    for (int t = 0; t < 4; ++t) {
         const SDL_FRect tabRect{
-            panel.x + 24.0f + static_cast<float>(t) * (tabW + 12.0f),
+            panel.x + 20.0f + static_cast<float>(t) * (tabW + 10.0f),
             panel.y + 12.0f,
             tabW,
             38.0f,
@@ -317,7 +421,6 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
     };
 
     if (activeTab_ == MenuTab::Inventory) {
-        // 3x2 Inventory Slot Grid
         constexpr float kCellSize = 86.0f;
         constexpr float kCellGap = 12.0f;
         const float gridX = contentRect.x + 16.0f;
@@ -344,7 +447,6 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
             }
         }
 
-        // Action buttons: [UZYJ/WYPOSAZ] [ZBADAJ] [WYRZUC]
         const float btnY = gridY + 2.0f * (kCellSize + kCellGap) + 8.0f;
         const SDL_FRect useBtn{gridX, btnY, 136.0f, 36.0f};
         const SDL_FRect examBtn{gridX + 146.0f, btnY, 92.0f, 36.0f};
@@ -354,7 +456,6 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
             std::string fb;
             if (player.inventory().equipOrUseSlot(selectedInvSlot_, player, fb)) {
                 modalFeedback_ = fb;
-                outFeedback = fb;
             } else {
                 modalFeedback_ = fb.empty() ? "Slot jest pusty" : fb;
             }
@@ -375,8 +476,7 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
             if (auto dropped = player.inventory().dropSlot(selectedInvSlot_);
                 dropped.has_value()) {
                 modalFeedback_ = "Wyrzucono na ziemie: " + dropped->name;
-                outFeedback = modalFeedback_;
-                currentRoom.spawnGroundItem(player.position(), *dropped);
+                worldMap.spawnGroundItem(player.position(), *dropped);
                 examineText_.clear();
             } else {
                 modalFeedback_ = "Brak przedmiotu do wyrzucenia.";
@@ -403,11 +503,7 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
     }
 }
 
-void UiSystem::handleChestClick(Vec2 mousePos,
-                                int viewW,
-                                int viewH,
-                                Player& player,
-                                std::string& outFeedback) {
+void UiSystem::handleChestClick(Vec2 mousePos, int viewW, int viewH, Player& player) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
     const SDL_FRect closeBtn{panel.x + panel.w - 130.0f, panel.y + 14.0f, 114.0f, 34.0f};
     if (pointInRect(mousePos, closeBtn)) {
@@ -415,7 +511,6 @@ void UiSystem::handleChestClick(Vec2 mousePos,
         return;
     }
 
-    // Left: Player 6 slots (3x2)
     constexpr float kCell = 82.0f;
     constexpr float kGap = 12.0f;
     const float invX = panel.x + 42.0f;
@@ -438,9 +533,7 @@ void UiSystem::handleChestClick(Vec2 mousePos,
             if (transferItemToChest(moving)) {
                 player.inventory().dropSlot(i);
                 modalFeedback_ = "Schowano do Skrzyni: " + itemName;
-                outFeedback = modalFeedback_;
             } else {
-                // Partial stack or full chest
                 if (moving.quantity != slotOpt->quantity) {
                     auto taken = player.inventory().dropSlot(i);
                     if (taken.has_value()) {
@@ -456,7 +549,6 @@ void UiSystem::handleChestClick(Vec2 mousePos,
         }
     }
 
-    // Right: Chest 12 slots (4x3)
     const float chestX = panel.x + panel.w - 42.0f - (4.0f * kCell + 3.0f * kGap);
     const float chestY = panel.y + 132.0f;
 
@@ -473,7 +565,6 @@ void UiSystem::handleChestClick(Vec2 mousePos,
             if (player.inventory().transferIn(moving)) {
                 chestSlots_[j].reset();
                 modalFeedback_ = "Wyjeto ze Skrzyni: " + itemName;
-                outFeedback = modalFeedback_;
             } else {
                 chestSlots_[j]->quantity = moving.quantity;
                 modalFeedback_ = "Ekwipunek gracza jest pelny [6/6]!";
@@ -487,41 +578,79 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
                                    int viewW,
                                    int viewH,
                                    Player& player,
-                                   HexSystem& hexSystem,
-                                   std::string& outFeedback) {
-    const SDL_FRect panel = computePanelRect(viewW, viewH);
-    const SDL_FRect closeBtn{panel.x + panel.w - 130.0f, panel.y + 14.0f, 114.0f, 34.0f};
+                                   HexSystem& hexSystem) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 740.0f, 380.0f);
+
+    const SDL_FRect acceptBtn{panel.x + 110.0f, panel.y + panel.h - 76.0f, 230.0f, 46.0f};
+    const SDL_FRect leaveBtn{
+        panel.x + panel.w - 340.0f, panel.y + panel.h - 76.0f, 230.0f, 46.0f};
+
+    if (pointInRect(mousePos, leaveBtn)) {
+        closeAll();
+        return;
+    }
+
+    if (pointInRect(mousePos, acceptBtn) && activeAltar_ != nullptr &&
+        !activeAltar_->used) {
+        if (hexSystem.activateHex(activeAltar_->linkedHexId)) {
+            player.recalculateHexEffects(hexSystem);
+            activeAltar_->used = true;
+            closeAll();
+        } else {
+            activeAltar_->used = true;
+            closeAll();
+        }
+    }
+}
+
+void UiSystem::handleKeypadClick(Vec2 mousePos, int viewW, int viewH, Room& worldMap) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 420.0f, 490.0f);
+    const SDL_FRect closeBtn{panel.x + panel.w - 106.0f, panel.y + 12.0f, 92.0f, 30.0f};
     if (pointInRect(mousePos, closeBtn)) {
         closeAll();
         return;
     }
 
-    const auto& catalog = hexSystem.catalog();
-    const float startY = panel.y + 108.0f;
-    const float cardH = 106.0f;
-    const float cardGap = 12.0f;
+    if (activeKeypad_ == nullptr || activeKeypad_->solved) {
+        return;
+    }
 
-    for (std::size_t i = 0; i < catalog.size(); ++i) {
-        const float cy = startY + static_cast<float>(i) * (cardH + cardGap);
-        const SDL_FRect signBtn{
-            panel.x + panel.w - 220.0f,
-            cy + 30.0f,
-            176.0f,
-            44.0f,
+    constexpr const char* kButtons[12] = {
+        "1", "2", "3",
+        "4", "5", "6",
+        "7", "8", "9",
+        "CLR", "0", "OK",
+    };
+
+    constexpr float kBtnW = 96.0f;
+    constexpr float kBtnH = 58.0f;
+    constexpr float kGap = 12.0f;
+    const float gridW = 3.0f * kBtnW + 2.0f * kGap;
+    const float startX = panel.x + (panel.w - gridW) * 0.5f;
+    const float startY = panel.y + 158.0f;
+
+    for (int i = 0; i < 12; ++i) {
+        const SDL_FRect btn{
+            startX + static_cast<float>(i % 3) * (kBtnW + kGap),
+            startY + static_cast<float>(i / 3) * (kBtnH + kGap),
+            kBtnW,
+            kBtnH,
         };
-        if (pointInRect(mousePos, signBtn)) {
-            const HexDeal& deal = catalog[i];
-            if (hexSystem.isHexActive(deal.id)) {
-                modalFeedback_ = "Ten pakt zostal juz przypieczetowany.";
-                return;
-            }
-            if (hexSystem.activateHex(deal.id)) {
-                player.recalculateHexEffects(hexSystem);
-                modalFeedback_ = "Zawarto pakt: " + deal.name + "!";
-                outFeedback = modalFeedback_;
-            }
-            return;
+        if (!pointInRect(mousePos, btn)) {
+            continue;
         }
+
+        if (i == 9) {
+            keypadInput_.clear();
+        } else if (i == 11) {
+            submitKeypadInput(worldMap);
+        } else {
+            const char digit = kButtons[i][0];
+            if (keypadInput_.size() < activeKeypad_->passCode.size()) {
+                keypadInput_.push_back(digit);
+            }
+        }
+        return;
     }
 }
 
@@ -535,7 +664,11 @@ void UiSystem::drawText(SDL_Renderer* renderer,
         return;
     }
 
-    SDL_SetRenderScale(renderer, scale, scale);
+    float prevScaleX = 1.0f;
+    float prevScaleY = 1.0f;
+    SDL_GetRenderScale(renderer, &prevScaleX, &prevScaleY);
+
+    SDL_SetRenderScale(renderer, prevScaleX * scale, prevScaleY * scale);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, color.a);
@@ -544,20 +677,42 @@ void UiSystem::drawText(SDL_Renderer* renderer,
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderDebugText(renderer, x / scale, y / scale, text.c_str());
 
-    SDL_SetRenderScale(renderer, 1.0f, 1.0f);
+    SDL_SetRenderScale(renderer, prevScaleX, prevScaleY);
 }
 
-void UiSystem::drawWrappedText(SDL_Renderer* renderer,
-                               float x,
-                               float y,
-                               float maxWidth,
-                               float lineHeight,
-                               float scale,
-                               ColorRGBA color,
-                               const std::string& text) const {
-    const float charW = 8.0f * scale;
+void UiSystem::drawCenteredText(SDL_Renderer* renderer,
+                                float centerX,
+                                float y,
+                                float scale,
+                                ColorRGBA color,
+                                const std::string& text) const {
+    const float textW =
+        static_cast<float>(text.size()) *
+        static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) * scale;
+    drawText(renderer, std::floor(centerX - textW * 0.5f), std::floor(y), scale, color, text);
+}
+
+float UiSystem::drawWrappedText(SDL_Renderer* renderer,
+                                float x,
+                                float y,
+                                float maxWidth,
+                                float lineHeight,
+                                float scale,
+                                ColorRGBA color,
+                                const std::string& text,
+                                bool centerLines) const {
+    const float charW =
+        static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) * scale;
     const std::size_t maxChars =
-        static_cast<std::size_t>(std::max(12.0f, maxWidth / std::max(1.0f, charW)));
+        static_cast<std::size_t>(std::max(10.0f, std::floor(maxWidth / std::max(1.0f, charW))));
+
+    auto emitLine = [&](const std::string& lineStr, float lineY) {
+        if (centerLines) {
+            drawCenteredText(renderer, x + maxWidth * 0.5f, lineY, scale, color, lineStr);
+        } else {
+            drawText(renderer, x, lineY, scale, color, lineStr);
+        }
+    };
 
     std::istringstream paragraphStream(text);
     std::string paragraph;
@@ -565,7 +720,7 @@ void UiSystem::drawWrappedText(SDL_Renderer* renderer,
 
     while (std::getline(paragraphStream, paragraph, '\n')) {
         if (paragraph.empty()) {
-            cursorY += lineHeight * 0.65f;
+            cursorY += lineHeight * 0.60f;
             continue;
         }
 
@@ -580,17 +735,19 @@ void UiSystem::drawWrappedText(SDL_Renderer* renderer,
                 line += ' ';
                 line += word;
             } else {
-                drawText(renderer, x, cursorY, scale, color, line);
+                emitLine(line, cursorY);
                 cursorY += lineHeight;
                 line = word;
             }
         }
 
         if (!line.empty()) {
-            drawText(renderer, x, cursorY, scale, color, line);
+            emitLine(line, cursorY);
             cursorY += lineHeight;
         }
     }
+
+    return cursorY;
 }
 
 void UiSystem::drawItemIcon(SDL_Renderer* renderer,
@@ -709,6 +866,114 @@ void UiSystem::drawItemIcon(SDL_Renderer* renderer,
     }
 }
 
+void UiSystem::renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH) {
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+
+    const SDL_FRect full{0.0f, 0.0f, winW, winH};
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 4, 5, 9, 240);
+    SDL_RenderFillRect(renderer, &full);
+
+    const float uiScale = std::clamp(std::min(winW / 1280.0f, winH / 720.0f), 0.75f, 1.15f);
+    const SDL_FRect card = computeCompactModalRect(viewW, viewH, 880.0f * uiScale, 580.0f * uiScale);
+    const float centerX = card.x + card.w * 0.5f;
+    const float padX = 44.0f * uiScale;
+    const float innerW = card.w - padX * 2.0f;
+
+    SDL_SetRenderDrawColor(renderer, 12, 14, 20, 252);
+    SDL_RenderFillRect(renderer, &card);
+    SDL_SetRenderDrawColor(renderer, 168, 52, 62, 255);
+    SDL_RenderRect(renderer, &card);
+
+    float cursorY = card.y + 28.0f * uiScale;
+
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     2.4f * uiScale,
+                     ColorRGBA{235, 68, 76, 255},
+                     "WSZYSTKO MA SWOJA CENE");
+    cursorY += 38.0f * uiScale;
+
+    SDL_SetRenderDrawColor(renderer, 96, 42, 48, 200);
+    SDL_RenderLine(
+        renderer, card.x + padX, cursorY, card.x + card.w - padX, cursorY);
+    cursorY += 18.0f * uiScale;
+
+    cursorY = drawWrappedText(
+        renderer,
+        card.x + padX,
+        cursorY,
+        innerW,
+        22.0f * uiScale,
+        1.30f * uiScale,
+        ColorRGBA{205, 210, 222, 255},
+        "Budzisz sie bez broni w zamknietym skrzydle osrodka badawczego. "
+        "Przeszukaj pierwsze pomieszczenia, zbieraj notatki i zlam szyfr do "
+        "Zbrojowni, zanim zejdziesz w glab kompleksu.",
+        true);
+
+    cursorY += 22.0f * uiScale;
+    drawCenteredText(renderer,
+                     centerX,
+                     cursorY,
+                     1.45f * uiScale,
+                     ColorRGBA{242, 208, 128, 255},
+                     "STEROWANIE (stan postaci i mape sprawdzisz pod [TAB])");
+    cursorY += 30.0f * uiScale;
+
+    struct ControlRow {
+        const char* keyLabel;
+        const char* actionDesc;
+    };
+
+    constexpr ControlRow kRows[] = {
+        {"[W / A / S / D]", "Ruch postaci po kompleksie"},
+        {"[Kursor Myszy]", "Kierunek snopu latarki i celowanie"},
+        {"[E]", "Interakcja (Podnies / Notatka / Zamek / Skrzynia / Oltarz)"},
+        {"[TAB]", "Menu Pauzy: Ekwipunek, EKG, Mapa, Notatnik"},
+        {"[LPM]", "Atak bronia (Biala = cicha, Pistolet = glosny strzal)"},
+        {"[1 - 6 / Scroll]", "Szybki wybor slotu broni lub uzycie apteczki"},
+        {"[R]", "Przeladowanie pistoletu z amunicji w ekwipunku"},
+    };
+
+    const float keyColX = card.x + padX + 12.0f * uiScale;
+    const float descColX = card.x + padX + 205.0f * uiScale;
+    const float descMaxW = std::max(120.0f, (card.x + card.w - padX) - descColX);
+    const float rowScale = 1.25f * uiScale;
+    const float lineH = 20.0f * uiScale;
+
+    for (const auto& row : kRows) {
+        drawText(renderer,
+                 keyColX,
+                 cursorY,
+                 rowScale,
+                 ColorRGBA{248, 220, 145, 255},
+                 row.keyLabel);
+        const float nextY = drawWrappedText(renderer,
+                                            descColX,
+                                            cursorY,
+                                            descMaxW,
+                                            lineH,
+                                            rowScale,
+                                            ColorRGBA{222, 228, 240, 255},
+                                            row.actionDesc,
+                                            false);
+        cursorY = std::max(cursorY + 26.0f * uiScale, nextY + 6.0f * uiScale);
+    }
+
+    const float blink = 0.65f + 0.35f * std::sin(uiPulseTime_ * 4.5f);
+    const std::uint8_t promptAlpha = static_cast<std::uint8_t>(blink * 255.0f);
+    const float promptY = std::max(cursorY + 12.0f * uiScale, card.y + card.h - 42.0f * uiScale);
+    drawCenteredText(renderer,
+                     centerX,
+                     promptY,
+                     1.45f * uiScale,
+                     ColorRGBA{250, 224, 145, promptAlpha},
+                     "[ WCISNIJ ENTER LUB KLIKNIJ, ABY ROZPOCZAC ]");
+}
+
 void UiSystem::renderEkgMonitor(SDL_Renderer* renderer,
                                 const SDL_FRect& box,
                                 const Player& player) {
@@ -716,7 +981,6 @@ void UiSystem::renderEkgMonitor(SDL_Renderer* renderer,
     SDL_SetRenderDrawColor(renderer, 10, 16, 16, 255);
     SDL_RenderFillRect(renderer, &box);
 
-    // Subtle clinical oscilloscope grid lines
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, 28, 52, 48, 120);
     for (float gx = box.x + 24.0f; gx < box.x + box.w; gx += 24.0f) {
@@ -785,7 +1049,6 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
                                   const AssetManager& assets,
                                   const Player& player,
                                   const HexSystem& hexSystem) {
-    // Left Column: EKG + 3x2 Inventory Grid + Action Buttons
     const SDL_FRect ekgBox{contentRect.x + 16.0f, contentRect.y + 16.0f, 340.0f, 132.0f};
     renderEkgMonitor(renderer, ekgBox, player);
 
@@ -876,7 +1139,6 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
         }
     }
 
-    // 3 Action Buttons below grid
     const float btnY = gridY + 2.0f * (kCellSize + kCellGap) + 8.0f;
     const SDL_FRect useBtn{gridX, btnY, 136.0f, 36.0f};
     const SDL_FRect examBtn{gridX + 146.0f, btnY, 92.0f, 36.0f};
@@ -895,7 +1157,6 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
     drawBtn(examBtn, "ZBADAJ", ColorRGBA{110, 155, 215, 255});
     drawBtn(dropBtn, "WYRZUC", ColorRGBA{195, 85, 85, 255});
 
-    // Examine description box at bottom
     const SDL_FRect inspectBox{
         contentRect.x + 16.0f,
         btnY + 48.0f,
@@ -921,10 +1182,14 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
                         info);
     }
 
-    // Right Column: 4 Senses Status + Active Hexes List
     const float rightX = contentRect.x + 388.0f;
     const float rightW = contentRect.w - 404.0f;
-    const SDL_FRect rightBox{rightX, contentRect.y + 16.0f, rightW, btnY + 36.0f - (contentRect.y + 16.0f)};
+    const SDL_FRect rightBox{
+        rightX,
+        contentRect.y + 16.0f,
+        rightW,
+        btnY + 36.0f - (contentRect.y + 16.0f),
+    };
 
     SDL_SetRenderDrawColor(renderer, 16, 20, 28, 255);
     SDL_RenderFillRect(renderer, &rightBox);
@@ -974,16 +1239,16 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
              senseColor(s.maxHealth, PlayerSenses::kBaseMaxHealth),
              buf);
 
-    std::snprintf(buf,
-                  sizeof(buf),
-                  "4. Szosty Zmysl:       %.0f px%s",
-                  s.sixthSenseRange,
-                  s.sixthSenseHallucinations ? " [HALUCYNACJE!]" : "");
+    const char* sixthSuffix = s.sixthSenseDisabled
+                                  ? " [ZANIK!]"
+                                  : (s.sixthSenseHallucinations ? " [FALSYWE PULSY!]" : "");
+    std::snprintf(
+        buf, sizeof(buf), "4. Szosty Zmysl:       %.0f px%s", s.sixthSenseRange, sixthSuffix);
     drawText(renderer,
              rightX + 16.0f,
              rightBox.y + 114.0f,
              1.3f,
-             s.sixthSenseHallucinations
+             (s.sixthSenseDisabled || s.sixthSenseHallucinations)
                  ? ColorRGBA{235, 85, 95, 255}
                  : senseColor(s.sixthSenseRange, PlayerSenses::kBaseSixthSenseRange),
              buf);
@@ -1001,7 +1266,7 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
                  rightBox.y + 184.0f,
                  1.3f,
                  ColorRGBA{145, 155, 175, 255},
-                 "Brak aktywnych paktow. Odwiedz Oltarz w Safe Roomie.");
+                 "Brak zawartych paktow.");
     } else {
         float hy = rightBox.y + 182.0f;
         for (const auto& id : hexSystem.activeHexIds()) {
@@ -1035,119 +1300,45 @@ void UiSystem::renderInventoryTab(SDL_Renderer* renderer,
 void UiSystem::renderMapTab(SDL_Renderer* renderer,
                             const SDL_FRect& contentRect,
                             const Player& player,
-                            const std::unordered_map<std::string, Room>& rooms,
-                            const std::string& currentRoomId) {
+                            const Room& worldMap) {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer, 11, 15, 22, 255);
+    SDL_SetRenderDrawColor(renderer, 10, 14, 20, 255);
     SDL_RenderFillRect(renderer, &contentRect);
     SDL_SetRenderDrawColor(renderer, 58, 72, 94, 255);
     SDL_RenderRect(renderer, &contentRect);
 
     drawText(renderer,
              contentRect.x + 20.0f,
-             contentRect.y + 16.0f,
+             contentRect.y + 14.0f,
              1.5f,
              ColorRGBA{225, 232, 245, 255},
-             "SCHEMAT ODDZIALU (MAPA TAKTYCZNA)");
+             "SCHEMAT KOMPLEKSU (ODKRYTE SEKTORY)");
 
-    // Compute bounding grid of discovered rooms to center schematic cleanly
-    int minGx = 0;
-    int maxGx = 2;
-    int minGy = 0;
-    int maxGy = 1;
-    bool first = true;
-    for (const auto& [id, room] : rooms) {
-        if (!room.visited()) {
-            continue;
-        }
-        if (first) {
-            minGx = maxGx = room.mapGridX();
-            minGy = maxGy = room.mapGridY();
-            first = false;
-        } else {
-            minGx = std::min(minGx, room.mapGridX());
-            maxGx = std::max(maxGx, room.mapGridX());
-            minGy = std::min(minGy, room.mapGridY());
-            maxGy = std::max(maxGy, room.mapGridY());
-        }
-    }
+    const float availW = contentRect.w - 64.0f;
+    const float availH = contentRect.h - 92.0f;
+    const float mapTileW = static_cast<float>(std::max(1, worldMap.width()));
+    const float mapTileH = static_cast<float>(std::max(1, worldMap.height()));
+    const float tilePx = std::min(availW / mapTileW, availH / mapTileH);
 
-    constexpr float kNodeW = 190.0f;
-    constexpr float kNodeH = 112.0f;
-    constexpr float kStepX = 248.0f;
-    constexpr float kStepY = 166.0f;
+    const float mapDrawW = mapTileW * tilePx;
+    const float mapDrawH = mapTileH * tilePx;
+    const float originX = contentRect.x + (contentRect.w - mapDrawW) * 0.5f;
+    const float originY = contentRect.y + 46.0f + (availH - mapDrawH) * 0.5f;
 
-    const float totalMapW =
-        static_cast<float>(maxGx - minGx) * kStepX + kNodeW;
-    const float totalMapH =
-        static_cast<float>(maxGy - minGy) * kStepY + kNodeH;
-    const float originX = contentRect.x + (contentRect.w - totalMapW) * 0.5f;
-    const float originY = contentRect.y + (contentRect.h - totalMapH) * 0.5f - 10.0f;
-
-    auto nodeRectFor = [&](const Room& r) {
-        return SDL_FRect{
-            originX + static_cast<float>(r.mapGridX() - minGx) * kStepX,
-            originY + static_cast<float>(r.mapGridY() - minGy) * kStepY,
-            kNodeW,
-            kNodeH,
-        };
-    };
-
-    // 1. Draw doorway connectors from discovered rooms
-    for (const auto& [id, room] : rooms) {
-        if (!room.visited()) {
-            continue;
-        }
-        const SDL_FRect fromRect = nodeRectFor(room);
-        const Vec2 fromCenter{fromRect.x + fromRect.w * 0.5f, fromRect.y + fromRect.h * 0.5f};
-
-        for (const auto& door : room.doors()) {
-            const auto targetIt = rooms.find(door.targetRoomId);
-            if (targetIt == rooms.end()) {
-                continue;
-            }
-            const Room& targetRoom = targetIt->second;
-            const SDL_FRect toRect = nodeRectFor(targetRoom);
-            const Vec2 toCenter{toRect.x + toRect.w * 0.5f, toRect.y + toRect.h * 0.5f};
-
-            if (targetRoom.visited()) {
-                SDL_SetRenderDrawColor(renderer,
-                                       door.unlocked ? 150 : 230,
-                                       door.unlocked ? 170 : 65,
-                                       door.unlocked ? 195 : 70,
-                                       255);
-                SDL_RenderLine(renderer, fromCenter.x, fromCenter.y, toCenter.x, toCenter.y);
-            } else {
-                // Short mystery stub toward UNDISCOVERED room without revealing it
-                const Vec2 dir = (toCenter - fromCenter).normalized();
-                const Vec2 stubStart =
-                    fromCenter + Vec2{dir.x * (kNodeW * 0.5f), dir.y * (kNodeH * 0.5f)};
-                const Vec2 stubEnd = stubStart + dir * 28.0f;
-                SDL_SetRenderDrawColor(renderer,
-                                       door.unlocked ? 140 : 230,
-                                       door.unlocked ? 145 : 65,
-                                       door.unlocked ? 160 : 70,
-                                       255);
-                SDL_RenderLine(renderer, stubStart.x, stubStart.y, stubEnd.x, stubEnd.y);
-                drawText(renderer,
-                         stubEnd.x - 4.0f,
-                         stubEnd.y - 8.0f,
-                         1.35f,
-                         door.unlocked ? ColorRGBA{185, 195, 210, 255}
-                                       : ColorRGBA{240, 80, 85, 255},
-                         door.unlocked ? "?" : "LOCK");
-            }
-        }
-    }
-
-    // 2. Draw discovered rooms (UNDISCOVERED stays hidden!)
-    for (const auto& [id, room] : rooms) {
-        const RoomMapStatus status = room.mapStatus();
+    // 1. Draw discovered RoomZones in their true continuous-map geometry
+    for (const auto& zone : worldMap.zones()) {
+        const RoomMapStatus status = worldMap.zoneStatus(zone);
         if (status == RoomMapStatus::Undiscovered) {
             continue;
         }
 
-        const SDL_FRect box = nodeRectFor(room);
+        const SDL_FRect box{
+            originX + static_cast<float>(zone.tileX) * tilePx,
+            originY + static_cast<float>(zone.tileY) * tilePx,
+            static_cast<float>(zone.tileW) * tilePx,
+            static_cast<float>(zone.tileH) * tilePx,
+        };
+
         const ColorRGBA fillCol = (status == RoomMapStatus::Cleared)
                                       ? ColorRGBA{34, 88, 158, 255}
                                       : ColorRGBA{154, 38, 46, 255};
@@ -1161,73 +1352,92 @@ void UiSystem::renderMapTab(SDL_Renderer* renderer,
         SDL_RenderRect(renderer, &box);
 
         drawText(renderer,
-                 box.x + 8.0f,
-                 box.y + 8.0f,
-                 1.25f,
-                 ColorRGBA{245, 246, 250, 255},
-                 room.name());
-
-        drawText(renderer,
-                 box.x + 8.0f,
-                 box.y + box.h - 20.0f,
+                 box.x + 6.0f,
+                 box.y + 6.0f,
                  1.15f,
-                 ColorRGBA{220, 228, 240, 220},
-                 status == RoomMapStatus::Cleared ? "CLEARED" : "VISITED (!)");
+                 ColorRGBA{245, 246, 250, 255},
+                 zone.name);
 
-        // Safe Room Crest Icon
-        if (room.isSafeRoom()) {
-            const SDL_FRect badge{box.x + box.w - 64.0f, box.y + 28.0f, 54.0f, 24.0f};
+        if (zone.isSafeRoom) {
+            const SDL_FRect badge{box.x + 6.0f, box.y + 24.0f, 48.0f, 20.0f};
             SDL_SetRenderDrawColor(renderer, 42, 130, 84, 255);
             SDL_RenderFillRect(renderer, &badge);
             SDL_SetRenderDrawColor(renderer, 245, 215, 110, 255);
             SDL_RenderRect(renderer, &badge);
             drawText(renderer,
-                     badge.x + 6.0f,
-                     badge.y + 6.0f,
-                     1.2f,
+                     badge.x + 5.0f,
+                     badge.y + 4.0f,
+                     1.1f,
                      ColorRGBA{255, 238, 150, 255},
                      "SAFE");
         }
-
-        // Player live position marker inside current room
-        if (id == currentRoomId) {
-            const float roomWorldW =
-                std::max(1.0f, static_cast<float>(room.width()) * Room::kTileSize);
-            const float roomWorldH =
-                std::max(1.0f, static_cast<float>(room.height()) * Room::kTileSize);
-            const float normX = std::clamp(player.position().x / roomWorldW, 0.1f, 0.9f);
-            const float normY = std::clamp(player.position().y / roomWorldH, 0.25f, 0.78f);
-
-            const float px = box.x + normX * box.w;
-            const float py = box.y + normY * box.h;
-            const float pulse = 5.0f + std::sin(uiPulseTime_ * 6.0f) * 1.8f;
-
-            const SDL_FRect pOuter{px - pulse, py - pulse, pulse * 2.0f, pulse * 2.0f};
-            SDL_SetRenderDrawColor(renderer, 255, 245, 160, 255);
-            SDL_RenderFillRect(renderer, &pOuter);
-        }
     }
 
-    // Legend at bottom of Map tab
-    const float legY = contentRect.y + contentRect.h - 32.0f;
+    // 2. Draw doorways adjacent to any discovered zone
+    for (const auto& door : worldMap.doors()) {
+        bool touchesVisited = false;
+        const Vec2 doorWorld = worldMap.tileCenterWorld(door.tileX, door.tileY);
+        for (const auto& zone : worldMap.zones()) {
+            if (!zone.visited) {
+                continue;
+            }
+            AABB expanded = zone.worldBounds(Room::kTileSize);
+            expanded.x -= Room::kTileSize;
+            expanded.y -= Room::kTileSize;
+            expanded.w += Room::kTileSize * 2.0f;
+            expanded.h += Room::kTileSize * 2.0f;
+            if (expanded.containsPoint(doorWorld)) {
+                touchesVisited = true;
+                break;
+            }
+        }
+        if (!touchesVisited) {
+            continue;
+        }
+
+        const SDL_FRect dRect{
+            originX + static_cast<float>(door.tileX) * tilePx - 1.0f,
+            originY + static_cast<float>(door.tileY) * tilePx - 1.0f,
+            tilePx + 2.0f,
+            tilePx + 2.0f,
+        };
+        if (door.open) {
+            SDL_SetRenderDrawColor(renderer, 125, 228, 158, 255);
+        } else if (door.lockType == DoorLockType::CodePuzzle) {
+            SDL_SetRenderDrawColor(renderer, 245, 192, 65, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer, 245, 72, 78, 255);
+        }
+        SDL_RenderFillRect(renderer, &dRect);
+    }
+
+    // 3. Player live position marker on the continuous world map
+    const float px = originX + (player.position().x / Room::kTileSize) * tilePx;
+    const float py = originY + (player.position().y / Room::kTileSize) * tilePx;
+    const float pulse = 4.5f + std::sin(uiPulseTime_ * 6.0f) * 1.6f;
+    const SDL_FRect pMarker{px - pulse, py - pulse, pulse * 2.0f, pulse * 2.0f};
+    SDL_SetRenderDrawColor(renderer, 255, 248, 165, 255);
+    SDL_RenderFillRect(renderer, &pMarker);
+
+    const float legY = contentRect.y + contentRect.h - 28.0f;
     drawText(renderer,
-             contentRect.x + 20.0f,
+             contentRect.x + 18.0f,
              legY,
-             1.25f,
+             1.2f,
              ColorRGBA{242, 100, 105, 255},
-             "[CZERWONY] Pozostaly itemy/wrogowie/zamki");
+             "[CZERWONY] VISITED (itemy/zagadki/wrogowie)");
     drawText(renderer,
-             contentRect.x + 390.0f,
+             contentRect.x + 410.0f,
              legY,
-             1.25f,
+             1.2f,
              ColorRGBA{105, 185, 250, 255},
-             "[NIEBIESKI] Wyczyszczony (CLEARED)");
+             "[NIEBIESKI] CLEARED");
     drawText(renderer,
-             contentRect.x + 715.0f,
+             contentRect.x + 625.0f,
              legY,
-             1.25f,
+             1.2f,
              ColorRGBA{255, 235, 145, 255},
-             "[SAFE] Azyl  [PUNKT] Gracz");
+             "[SAFE] Safe Room  [ZOLTY PUNKT] Gracz");
 }
 
 void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
@@ -1279,7 +1489,7 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
                         1.4f,
                         ColorRGBA{165, 160, 150, 255},
                         "Nie zebrano jeszcze zadnych notatek.\n\n"
-                        "Rozgladaj sie za jasnymi kartkami papieru w pokojach i podnos je klawiszem [E].");
+                        "Oswietlaj pomieszczenia latarka i podnos jasne strony klawiszem [E].");
         return;
     }
 
@@ -1311,7 +1521,7 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
         drawText(renderer,
                  rowRect.x + 10.0f,
                  rowRect.y + 12.0f,
-                 1.25f,
+                 1.2f,
                  sel ? ColorRGBA{250, 232, 165, 255} : ColorRGBA{200, 208, 220, 255},
                  entry->title);
     }
@@ -1343,13 +1553,66 @@ void UiSystem::renderNotebookTab(SDL_Renderer* renderer,
     }
 }
 
+void UiSystem::renderControlsTab(SDL_Renderer* renderer, const SDL_FRect& contentRect) {
+    SDL_SetRenderDrawColor(renderer, 14, 18, 26, 255);
+    SDL_RenderFillRect(renderer, &contentRect);
+    SDL_SetRenderDrawColor(renderer, 64, 76, 96, 255);
+    SDL_RenderRect(renderer, &contentRect);
+
+    float y = contentRect.y + 24.0f;
+    const float keyX = contentRect.x + 32.0f;
+    const float descX = contentRect.x + 245.0f;
+    const float descW = std::max(140.0f, (contentRect.x + contentRect.w - 32.0f) - descX);
+
+    drawText(renderer,
+             keyX,
+             y,
+             1.6f,
+             ColorRGBA{242, 208, 128, 255},
+             "STEROWANIE I ZASADY PRZETRWANIA");
+    y += 44.0f;
+
+    struct Row {
+        const char* k;
+        const char* d;
+    };
+    constexpr Row kRows[] = {
+        {"[W / A / S / D]", "Poruszanie sie postacia po kompleksie"},
+        {"[Mysz]", "Obrot snopu latarki i celowanie"},
+        {"[E]", "Interakcja z przedmiotami, notatkami, zamkami i oltarzami"},
+        {"[LPM]", "Atak wyekwipowana bronia"},
+        {"[1 - 6 / Scroll]", "Szybka zmiana broni lub uzycie apteczki"},
+        {"[R]", "Przeladowanie pistoletu z zapasowej amunicji"},
+        {"[TAB] / [Q, E]", "Menu i przelaczanie zakladek"},
+    };
+
+    for (const auto& r : kRows) {
+        drawText(renderer, keyX, y, 1.3f, ColorRGBA{248, 220, 145, 255}, r.k);
+        const float nextY = drawWrappedText(
+            renderer, descX, y, descW, 20.0f, 1.3f, ColorRGBA{220, 228, 240, 255}, r.d);
+        y = std::max(y + 28.0f, nextY + 6.0f);
+    }
+
+    y += 18.0f;
+    (void)drawWrappedText(
+        renderer,
+        keyX,
+        y,
+        contentRect.w - 64.0f,
+        22.0f,
+        1.25f,
+        ColorRGBA{225, 165, 165, 255},
+        "WSKAZOWKA: Szosty Zmysl objawia ukrytych w ciemnosci wrogow jako pulsujace "
+        "czerwone okregi. Kazdy Oltarz Hexow w dalszych sektorach oferuje jeden unikalny "
+        "pakt - raz uzyty oltarz gasnie na zawsze.");
+}
+
 void UiSystem::renderPauseMenu(SDL_Renderer* renderer,
                                int viewW,
                                int viewH,
                                const AssetManager& assets,
                                const Player& player,
-                               const std::unordered_map<std::string, Room>& rooms,
-                               const std::string& currentRoomId,
+                               const Room& worldMap,
                                const HexSystem& hexSystem,
                                const Notebook& notebook) {
     const SDL_FRect panel = computePanelRect(viewW, viewH);
@@ -1360,16 +1623,17 @@ void UiSystem::renderPauseMenu(SDL_Renderer* renderer,
     SDL_SetRenderDrawColor(renderer, 96, 110, 136, 255);
     SDL_RenderRect(renderer, &panel);
 
-    constexpr const char* kTabNames[3] = {
+    constexpr const char* kTabNames[4] = {
         "1. EKWIPUNEK",
         "2. MAPA",
         "3. NOTATNIK",
+        "4. STEROWANIE",
     };
-    const float tabW = 210.0f;
-    for (int t = 0; t < 3; ++t) {
+    const float tabW = 178.0f;
+    for (int t = 0; t < 4; ++t) {
         const bool active = (static_cast<int>(activeTab_) == t);
         const SDL_FRect tabRect{
-            panel.x + 24.0f + static_cast<float>(t) * (tabW + 12.0f),
+            panel.x + 20.0f + static_cast<float>(t) * (tabW + 10.0f),
             panel.y + 12.0f,
             tabW,
             38.0f,
@@ -1382,19 +1646,19 @@ void UiSystem::renderPauseMenu(SDL_Renderer* renderer,
         SDL_RenderRect(renderer, &tabRect);
 
         drawText(renderer,
-                 tabRect.x + 24.0f,
+                 tabRect.x + 14.0f,
                  tabRect.y + 12.0f,
-                 1.4f,
+                 1.3f,
                  active ? ColorRGBA{250, 225, 140, 255} : ColorRGBA{175, 185, 205, 255},
                  kTabNames[t]);
     }
 
     drawText(renderer,
-             panel.x + 700.0f,
+             panel.x + 782.0f,
              panel.y + 22.0f,
-             1.25f,
+             1.2f,
              ColorRGBA{160, 172, 192, 255},
-             "[Q / E] Zmien zakladke");
+             "[Q/E] Zakladka");
 
     const SDL_FRect closeBtn{panel.x + panel.w - 118.0f, panel.y + 12.0f, 104.0f, 34.0f};
     SDL_SetRenderDrawColor(renderer, 48, 24, 28, 255);
@@ -1420,10 +1684,13 @@ void UiSystem::renderPauseMenu(SDL_Renderer* renderer,
             renderInventoryTab(renderer, contentRect, assets, player, hexSystem);
             break;
         case MenuTab::Map:
-            renderMapTab(renderer, contentRect, player, rooms, currentRoomId);
+            renderMapTab(renderer, contentRect, player, worldMap);
             break;
         case MenuTab::Notebook:
             renderNotebookTab(renderer, contentRect, notebook);
+            break;
+        case MenuTab::Controls:
+            renderControlsTab(renderer, contentRect);
             break;
     }
 
@@ -1551,109 +1818,201 @@ void UiSystem::renderHexAltarModal(SDL_Renderer* renderer,
                                    int viewW,
                                    int viewH,
                                    const HexSystem& hexSystem) {
-    const SDL_FRect panel = computePanelRect(viewW, viewH);
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 740.0f, 380.0f);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 18, 10, 16, 248);
+    SDL_SetRenderDrawColor(renderer, 18, 9, 14, 248);
     SDL_RenderFillRect(renderer, &panel);
-    SDL_SetRenderDrawColor(renderer, 188, 56, 78, 255);
+    SDL_SetRenderDrawColor(renderer, 196, 54, 72, 255);
     SDL_RenderRect(renderer, &panel);
 
     drawText(renderer,
              panel.x + 32.0f,
-             panel.y + 18.0f,
+             panel.y + 24.0f,
              1.85f,
-             ColorRGBA{242, 92, 108, 255},
-             "OLTARZ HEXOW - WSZYSTKO MA SWOJA CENE");
-    drawText(renderer,
-             panel.x + 32.0f,
-             panel.y + 52.0f,
-             1.3f,
-             ColorRGBA{205, 185, 195, 255},
-             "Poswiec czesc jednego ze zmyslow na stale, aby zyskac nieludzki dar.");
+             ColorRGBA{242, 86, 102, 255},
+             "OLTARZ HEXU");
 
-    const SDL_FRect closeBtn{panel.x + panel.w - 130.0f, panel.y + 14.0f, 114.0f, 34.0f};
-    SDL_SetRenderDrawColor(renderer, 48, 20, 26, 255);
+    const HexDeal* deal = activeAltar_ != nullptr
+                              ? hexSystem.findDeal(activeAltar_->linkedHexId)
+                              : nullptr;
+
+    if (deal != nullptr) {
+        drawText(renderer,
+                 panel.x + 32.0f,
+                 panel.y + 78.0f,
+                 1.75f,
+                 ColorRGBA{248, 222, 145, 255},
+                 deal->name);
+
+        drawWrappedText(renderer,
+                        panel.x + 32.0f,
+                        panel.y + 126.0f,
+                        panel.w - 64.0f,
+                        24.0f,
+                        1.4f,
+                        ColorRGBA{98, 228, 138, 255},
+                        "OTRZYMASZ NA STALE:  " + deal->boonDescription);
+
+        drawWrappedText(renderer,
+                        panel.x + 32.0f,
+                        panel.y + 188.0f,
+                        panel.w - 64.0f,
+                        24.0f,
+                        1.4f,
+                        ColorRGBA{245, 88, 94, 255},
+                        "ZAPLACISZ ZMYSLAMI:  " + deal->priceDescription);
+
+        drawText(renderer,
+                 panel.x + 32.0f,
+                 panel.y + 252.0f,
+                 1.25f,
+                 ColorRGBA{185, 175, 182, 255},
+                 "Po zlozeniu przysiegi ten oltarz zgasnie bezpowrotnie.");
+    } else {
+        drawText(renderer,
+                 panel.x + 32.0f,
+                 panel.y + 130.0f,
+                 1.4f,
+                 ColorRGBA{200, 180, 180, 255},
+                 "Oltarz milczy.");
+    }
+
+    const SDL_FRect acceptBtn{panel.x + 110.0f, panel.y + panel.h - 76.0f, 230.0f, 46.0f};
+    const SDL_FRect leaveBtn{
+        panel.x + panel.w - 340.0f, panel.y + panel.h - 76.0f, 230.0f, 46.0f};
+
+    SDL_SetRenderDrawColor(renderer, 98, 22, 34, 255);
+    SDL_RenderFillRect(renderer, &acceptBtn);
+    SDL_SetRenderDrawColor(renderer, 242, 95, 108, 255);
+    SDL_RenderRect(renderer, &acceptBtn);
+    drawText(renderer,
+             acceptBtn.x + 24.0f,
+             acceptBtn.y + 15.0f,
+             1.35f,
+             ColorRGBA{255, 235, 230, 255},
+             "PRZYJMIJ PAKT");
+
+    SDL_SetRenderDrawColor(renderer, 34, 36, 46, 255);
+    SDL_RenderFillRect(renderer, &leaveBtn);
+    SDL_SetRenderDrawColor(renderer, 128, 138, 158, 255);
+    SDL_RenderRect(renderer, &leaveBtn);
+    drawText(renderer,
+             leaveBtn.x + 72.0f,
+             leaveBtn.y + 15.0f,
+             1.35f,
+             ColorRGBA{225, 230, 240, 255},
+             "ODEJDZ");
+}
+
+void UiSystem::renderKeypadModal(SDL_Renderer* renderer, int viewW, int viewH) {
+    const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 420.0f, 490.0f);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 14, 18, 24, 248);
+    SDL_RenderFillRect(renderer, &panel);
+    SDL_SetRenderDrawColor(renderer, 110, 145, 180, 255);
+    SDL_RenderRect(renderer, &panel);
+
+    const std::string title = activeKeypad_ != nullptr ? activeKeypad_->puzzleTitle
+                                                       : std::string("ZAMEK SZYFROWY");
+    drawText(renderer,
+             panel.x + 20.0f,
+             panel.y + 18.0f,
+             1.45f,
+             ColorRGBA{225, 235, 248, 255},
+             title);
+
+    const SDL_FRect closeBtn{panel.x + panel.w - 106.0f, panel.y + 12.0f, 92.0f, 30.0f};
+    SDL_SetRenderDrawColor(renderer, 48, 24, 28, 255);
     SDL_RenderFillRect(renderer, &closeBtn);
-    SDL_SetRenderDrawColor(renderer, 205, 85, 95, 255);
+    SDL_SetRenderDrawColor(renderer, 190, 80, 85, 255);
     SDL_RenderRect(renderer, &closeBtn);
     drawText(renderer,
              closeBtn.x + 12.0f,
-             closeBtn.y + 10.0f,
-             1.25f,
-             ColorRGBA{245, 225, 225, 255},
-             "ODEJDZ");
+             closeBtn.y + 8.0f,
+             1.2f,
+             ColorRGBA{240, 220, 220, 255},
+             "ZAMKNIJ");
 
-    const auto& catalog = hexSystem.catalog();
-    const float startY = panel.y + 98.0f;
-    const float cardH = 106.0f;
-    const float cardGap = 12.0f;
+    // Digital LED Code Display
+    const SDL_FRect screenBox{panel.x + 48.0f, panel.y + 64.0f, panel.w - 96.0f, 68.0f};
+    SDL_SetRenderDrawColor(renderer, 8, 22, 16, 255);
+    SDL_RenderFillRect(renderer, &screenBox);
+    SDL_SetRenderDrawColor(renderer, 64, 168, 112, 255);
+    SDL_RenderRect(renderer, &screenBox);
 
-    for (std::size_t i = 0; i < catalog.size(); ++i) {
-        const HexDeal& deal = catalog[i];
-        const bool active = hexSystem.isHexActive(deal.id);
-        const float cy = startY + static_cast<float>(i) * (cardH + cardGap);
-
-        const SDL_FRect card{panel.x + 28.0f, cy, panel.w - 56.0f, cardH};
-        SDL_SetRenderDrawColor(
-            renderer, active ? 38 : 26, active ? 18 : 16, active ? 26 : 24, 255);
-        SDL_RenderFillRect(renderer, &card);
-        SDL_SetRenderDrawColor(
-            renderer, active ? 240 : 120, active ? 180 : 62, active ? 85 : 80, 255);
-        SDL_RenderRect(renderer, &card);
-
-        drawText(renderer,
-                 card.x + 16.0f,
-                 card.y + 12.0f,
-                 1.5f,
-                 ColorRGBA{248, 222, 148, 255},
-                 deal.name);
-        drawText(renderer,
-                 card.x + 16.0f,
-                 card.y + 42.0f,
-                 1.25f,
-                 ColorRGBA{95, 225, 135, 255},
-                 "DAR:  " + deal.boonDescription);
-        drawText(renderer,
-                 card.x + 16.0f,
-                 card.y + 68.0f,
-                 1.25f,
-                 ColorRGBA{242, 92, 98, 255},
-                 "CENA: " + deal.priceDescription);
-
-        const SDL_FRect signBtn{
-            panel.x + panel.w - 220.0f,
-            cy + 30.0f,
-            176.0f,
-            44.0f,
-        };
-        SDL_SetRenderDrawColor(
-            renderer, active ? 42 : 98, active ? 42 : 24, active ? 48 : 34, 255);
-        SDL_RenderFillRect(renderer, &signBtn);
-        SDL_SetRenderDrawColor(
-            renderer, active ? 140 : 240, active ? 140 : 95, active ? 145 : 105, 255);
-        SDL_RenderRect(renderer, &signBtn);
-
-        drawText(renderer,
-                 signBtn.x + (active ? 16.0f : 26.0f),
-                 signBtn.y + 15.0f,
-                 1.3f,
-                 active ? ColorRGBA{185, 190, 200, 255} : ColorRGBA{255, 232, 220, 255},
-                 active ? "PAKT AKTYWNY" : "ZLOZ PRZYSIEGE");
+    const std::size_t expectedLen =
+        activeKeypad_ != nullptr ? activeKeypad_->passCode.size() : 4;
+    std::string displayStr;
+    if (activeKeypad_ != nullptr && activeKeypad_->solved) {
+        displayStr = "OTWARTE";
+    } else {
+        for (std::size_t i = 0; i < expectedLen; ++i) {
+            if (i > 0) {
+                displayStr += "  ";
+            }
+            displayStr += (i < keypadInput_.size()) ? keypadInput_[i] : '_';
+        }
     }
 
     drawText(renderer,
-             panel.x + 32.0f,
-             panel.y + panel.h - 28.0f,
-             1.3f,
-             ColorRGBA{245, 215, 140, 255},
-             modalFeedback_);
+             screenBox.x + 68.0f,
+             screenBox.y + 22.0f,
+             2.2f,
+             ColorRGBA{95, 245, 145, 255},
+             displayStr);
+
+    constexpr const char* kButtons[12] = {
+        "1", "2", "3",
+        "4", "5", "6",
+        "7", "8", "9",
+        "CLR", "0", "OK",
+    };
+
+    constexpr float kBtnW = 96.0f;
+    constexpr float kBtnH = 58.0f;
+    constexpr float kGap = 12.0f;
+    const float gridW = 3.0f * kBtnW + 2.0f * kGap;
+    const float startX = panel.x + (panel.w - gridW) * 0.5f;
+    const float startY = panel.y + 158.0f;
+
+    for (int i = 0; i < 12; ++i) {
+        const SDL_FRect btn{
+            startX + static_cast<float>(i % 3) * (kBtnW + kGap),
+            startY + static_cast<float>(i / 3) * (kBtnH + kGap),
+            kBtnW,
+            kBtnH,
+        };
+        const ColorRGBA fill = (i == 11)   ? ColorRGBA{28, 72, 46, 255}
+                               : (i == 9)  ? ColorRGBA{68, 30, 34, 255}
+                                           : ColorRGBA{28, 34, 46, 255};
+        SDL_SetRenderDrawColor(renderer, fill.r, fill.g, fill.b, 255);
+        SDL_RenderFillRect(renderer, &btn);
+        SDL_SetRenderDrawColor(renderer, 95, 110, 136, 255);
+        SDL_RenderRect(renderer, &btn);
+
+        const float textOffset = (i == 9 || i == 11) ? 28.0f : 40.0f;
+        drawText(renderer,
+                 btn.x + textOffset,
+                 btn.y + 20.0f,
+                 1.65f,
+                 ColorRGBA{235, 240, 248, 255},
+                 kButtons[i]);
+    }
+
+    drawWrappedText(renderer,
+                    panel.x + 24.0f,
+                    panel.y + panel.h - 54.0f,
+                    panel.w - 48.0f,
+                    18.0f,
+                    1.15f,
+                    ColorRGBA{235, 205, 130, 255},
+                    modalFeedback_);
 }
 
 void UiSystem::render(SDL_Renderer* renderer,
                       const AssetManager& assets,
                       const Player& player,
-                      const std::unordered_map<std::string, Room>& rooms,
-                      const std::string& currentRoomId,
+                      const Room& worldMap,
                       const HexSystem& hexSystem,
                       const Notebook& notebook) {
     if (mode_ == UiMode::None || renderer == nullptr) {
@@ -1664,7 +2023,11 @@ void UiSystem::render(SDL_Renderer* renderer,
     int viewH = 720;
     SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
 
-    // Dimmed backdrop behind modal UI
+    if (mode_ == UiMode::TitleIntro) {
+        renderTitleIntro(renderer, viewW, viewH);
+        return;
+    }
+
     const SDL_FRect backdrop{
         0.0f,
         0.0f,
@@ -1672,20 +2035,13 @@ void UiSystem::render(SDL_Renderer* renderer,
         static_cast<float>(viewH),
     };
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 3, 5, 10, 175);
+    SDL_SetRenderDrawColor(renderer, 2, 3, 6, 185);
     SDL_RenderFillRect(renderer, &backdrop);
 
     switch (mode_) {
         case UiMode::PauseMenu:
-            renderPauseMenu(renderer,
-                            viewW,
-                            viewH,
-                            assets,
-                            player,
-                            rooms,
-                            currentRoomId,
-                            hexSystem,
-                            notebook);
+            renderPauseMenu(
+                renderer, viewW, viewH, assets, player, worldMap, hexSystem, notebook);
             break;
         case UiMode::ChestStorage:
             renderChestModal(renderer, viewW, viewH, assets, player);
@@ -1693,7 +2049,11 @@ void UiSystem::render(SDL_Renderer* renderer,
         case UiMode::HexAltar:
             renderHexAltarModal(renderer, viewW, viewH, hexSystem);
             break;
+        case UiMode::KeypadPuzzle:
+            renderKeypadModal(renderer, viewW, viewH);
+            break;
         case UiMode::None:
+        case UiMode::TitleIntro:
             break;
     }
 }

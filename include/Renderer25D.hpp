@@ -15,6 +15,7 @@ namespace hackathon {
 class AssetManager;
 class Enemy;
 class Player;
+class Texture;
 
 struct MeleeSlashVfx {
     Vec2 originWorld{};
@@ -39,10 +40,15 @@ struct NoiseRingVfx {
 };
 
 struct SixthSensePulseVfx {
-    Vec2 targetWorld{};
-    float maxRadius = 44.0f;
+    Vec2 originWorld{};
+    float maxRadius = 58.0f;
     float timer = 0.0f;
-    float duration = 1.15f;
+    float duration = 1.30f;
+};
+
+struct WorldPrompt {
+    Vec2 worldPos{};
+    std::string text;
 };
 
 struct SceneOverlayState {
@@ -50,15 +56,14 @@ struct SceneOverlayState {
     const std::vector<BulletTracerVfx>* bulletTracers = nullptr;
     const std::vector<NoiseRingVfx>* noiseRings = nullptr;
     const std::vector<SixthSensePulseVfx>* sixthSensePulses = nullptr;
-    std::string interactionPrompt;
-    std::string statusMessage;
-    float statusAlpha = 0.0f;
-    float transitionFadeAlpha = 0.0f;
+    const WorldPrompt* worldPrompt = nullptr;
     bool hideReticle = false;
 };
 
 class Renderer25D {
 public:
+    static constexpr float kFlashlightHalfAngleRad = 0.68f; // ~39 deg half-cone (wider beam)
+
     Renderer25D() = default;
     ~Renderer25D();
 
@@ -74,6 +79,10 @@ public:
     [[nodiscard]] Vec2 worldToScreen(Vec2 worldPos) const;
     [[nodiscard]] Vec2 screenToWorld(Vec2 screenPos) const;
 
+    [[nodiscard]] static bool isPointInFlashlightCone(const Room& room,
+                                                      const Player& player,
+                                                      Vec2 targetWorldPos);
+
     void renderScene(const Room& room,
                      const Player& player,
                      const AssetManager& assets,
@@ -83,6 +92,7 @@ public:
 private:
     enum class RenderKind : std::uint8_t {
         Wall,
+        ClosedDoor,
         InteractiveProp,
         Player,
         Enemy,
@@ -95,6 +105,7 @@ private:
         int tileY = 0;
         const Enemy* enemy = nullptr;
         const InteractiveObject* prop = nullptr;
+        const WorldDoor* door = nullptr;
     };
 
     bool ensureLightmapSize(int width, int height);
@@ -111,9 +122,15 @@ private:
                         ColorRGBA color,
                         const std::string& text);
 
-    void renderFloorPass(const Room& room, const AssetManager& assets);
+    void renderFloorPass(const Room& room,
+                         const AssetManager& assets,
+                         int minTx,
+                         int maxTx,
+                         int minTy,
+                         int maxTy);
     void renderCorpsesItemsAndNotesPass(const Room& room, const AssetManager& assets);
     void renderWallBlock(const Room& room, const AssetManager& assets, int tx, int ty);
+    void renderClosedDoorBlock(const WorldDoor& door, const AssetManager& assets);
     void renderInteractiveProp(const InteractiveObject& prop, const AssetManager& assets);
     void renderEnemy(const Enemy& enemy, const AssetManager& assets);
     void renderPlayer(const Player& player, const AssetManager& assets);
@@ -125,16 +142,24 @@ private:
                             int outputWidth,
                             int outputHeight);
     void renderNoiseRingsPass(const SceneOverlayState& overlay);
-    void renderSixthSensePass(const Player& player, const SceneOverlayState& overlay);
-    void renderHudPass(const Player& player,
-                       const AssetManager& assets,
-                       const SceneOverlayState& overlay);
+    void renderSixthSensePass(const SceneOverlayState& overlay);
+    void renderPostEffectsPass(const Player& player, const SceneOverlayState& overlay);
     void renderProceduralRadialGlow(Vec2 center,
                                     float radius,
                                     SDL_FColor innerColor);
-    void renderProceduralFlashlightCone(Vec2 origin,
-                                        float angleRadians,
-                                        float range);
+    void renderWallClippedFlashlightCone(const Room& room,
+                                         const Player& player,
+                                         const Texture* optionalConeTex);
+    void renderOccludedRadialLight(const Room& room,
+                                   Vec2 originWorld,
+                                   float radius,
+                                   int rayCount,
+                                   SDL_FColor innerColor,
+                                   float edgeFactor);
+    [[nodiscard]] static float occludedRayLength(const Room& room,
+                                                 Vec2 originWorld,
+                                                 Vec2 dir,
+                                                 float maxRange);
     void renderReticle(Vec2 mouseScreenPos);
 
     SDL_Renderer* renderer_ = nullptr;

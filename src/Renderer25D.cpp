@@ -2,7 +2,6 @@
 
 #include "AssetManager.hpp"
 #include "Enemy.hpp"
-#include "Inventory.hpp"
 #include "Player.hpp"
 #include "Room.hpp"
 
@@ -18,8 +17,9 @@ namespace hackathon {
 
 namespace {
 constexpr float kCameraFollowSpeed = 8.5f;
-constexpr float kCameraMaxLookAhead = 48.0f;
-constexpr float kFlashlightHalfAngleRad = 0.62f;
+constexpr float kCameraMaxLookAhead = 46.0f;
+constexpr float kPlayerAuraRadius = 104.0f;
+constexpr float kPlayerCoreGlowRadius = 52.0f;
 } // namespace
 
 Renderer25D::~Renderer25D() {
@@ -90,6 +90,29 @@ Vec2 Renderer25D::screenToWorld(Vec2 screenPos) const {
         screenPos.x - static_cast<float>(viewportWidth_) * 0.5f + cameraWorld_.x,
         screenPos.y - static_cast<float>(viewportHeight_) * 0.5f + cameraWorld_.y,
     };
+}
+
+bool Renderer25D::isPointInFlashlightCone(const Room& room,
+                                          const Player& player,
+                                          Vec2 targetWorldPos) {
+    const Vec2 origin = player.flashlightOriginWorld();
+    const Vec2 toTarget = targetWorldPos - origin;
+    const float dist = toTarget.length();
+    if (dist <= 12.0f) {
+        return true;
+    }
+    if (dist > player.senses().visionRange) {
+        return false;
+    }
+
+    const Vec2 dir = toTarget * (1.0f / dist);
+    const Vec2 aim = player.aimDirection();
+    const float cosAngle = dir.x * aim.x + dir.y * aim.y;
+    if (cosAngle < std::cos(kFlashlightHalfAngleRad)) {
+        return false;
+    }
+
+    return room.hasLineOfSight(origin, targetWorldPos);
 }
 
 bool Renderer25D::ensureLightmapSize(int width, int height) {
@@ -270,7 +293,11 @@ void Renderer25D::drawScaledText(float x,
         return;
     }
 
-    SDL_SetRenderScale(renderer_, scale, scale);
+    float prevScaleX = 1.0f;
+    float prevScaleY = 1.0f;
+    SDL_GetRenderScale(renderer_, &prevScaleX, &prevScaleY);
+
+    SDL_SetRenderScale(renderer_, prevScaleX * scale, prevScaleY * scale);
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
 
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, color.a);
@@ -279,19 +306,26 @@ void Renderer25D::drawScaledText(float x,
     SDL_SetRenderDrawColor(renderer_, color.r, color.g, color.b, color.a);
     SDL_RenderDebugText(renderer_, x / scale, y / scale, text.c_str());
 
-    SDL_SetRenderScale(renderer_, 1.0f, 1.0f);
+    SDL_SetRenderScale(renderer_, prevScaleX, prevScaleY);
 }
 
-void Renderer25D::renderFloorPass(const Room& room, const AssetManager& assets) {
+void Renderer25D::renderFloorPass(const Room& room,
+                                  const AssetManager& assets,
+                                  int minTx,
+                                  int maxTx,
+                                  int minTy,
+                                  int maxTy) {
     constexpr float tileSize = Room::kTileSize;
 
-    for (int ty = 0; ty < room.height(); ++ty) {
-        for (int tx = 0; tx < room.width(); ++tx) {
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
             const TileType type = room.tileAt(tx, ty);
             if (type != TileType::Floor && type != TileType::Door) {
                 continue;
             }
 
+            const Vec2 worldCenter = room.tileCenterWorld(tx, ty);
+            const bool safeTile = room.isSafeZoneAt(worldCenter);
             const Vec2 topLeft = worldToScreen(Vec2{
                 static_cast<float>(tx) * tileSize,
                 static_cast<float>(ty) * tileSize,
@@ -299,9 +333,9 @@ void Renderer25D::renderFloorPass(const Room& room, const AssetManager& assets) 
             const SDL_FRect tileRect{topLeft.x, topLeft.y, tileSize, tileSize};
 
             const bool alt = ((tx + ty) & 1) != 0;
-            const ColorRGBA floorColor = room.isSafeRoom()
-                                             ? (alt ? ColorRGBA{52, 46, 42, 255}
-                                                    : ColorRGBA{46, 40, 36, 255})
+            const ColorRGBA floorColor = safeTile
+                                             ? (alt ? ColorRGBA{52, 45, 40, 255}
+                                                    : ColorRGBA{46, 39, 34, 255})
                                              : (alt ? ColorRGBA{42, 46, 56, 255}
                                                     : ColorRGBA{37, 41, 50, 255});
             drawTextureOrRect(assets, "tile_floor", tileRect, floorColor);
@@ -312,48 +346,28 @@ void Renderer25D::renderFloorPass(const Room& room, const AssetManager& assets) 
                 SDL_RenderRect(renderer_, &tileRect);
             }
 
+            // Open doorway threshold on floor (closed doors render as 2.5D blocks!)
             if (type == TileType::Door) {
-                bool isLocked = false;
-                for (const auto& door : room.doors()) {
-                    if (door.tileX == tx && door.tileY == ty && !door.unlocked) {
-                        isLocked = true;
-                        break;
-                    }
-                }
-
-                const SDL_FRect doorRect{
-                    topLeft.x + 4.0f,
-                    topLeft.y + 4.0f,
-                    tileSize - 8.0f,
-                    tileSize - 8.0f,
-                };
-                const ColorRGBA outerCol =
-                    isLocked ? ColorRGBA{128, 44, 48, 255} : ColorRGBA{138, 92, 46, 255};
-                drawTextureOrRect(assets, "tile_door", doorRect, outerCol);
-
-                if (assets.getTexture("tile_door") == nullptr) {
-                    const SDL_FRect innerPlate{
-                        topLeft.x + 14.0f,
-                        topLeft.y + 14.0f,
-                        tileSize - 28.0f,
-                        tileSize - 28.0f,
+                const WorldDoor* door = room.findDoorAtTile(tx, ty);
+                if (door == nullptr || door->open) {
+                    const SDL_FRect threshold{
+                        topLeft.x + 6.0f,
+                        topLeft.y + 6.0f,
+                        tileSize - 12.0f,
+                        tileSize - 12.0f,
                     };
-                    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-                    if (isLocked) {
-                        SDL_SetRenderDrawColor(renderer_, 204, 68, 72, 255);
-                    } else {
-                        SDL_SetRenderDrawColor(renderer_, 196, 142, 74, 255);
-                    }
-                    SDL_RenderFillRect(renderer_, &innerPlate);
+                    drawTextureOrRect(
+                        assets, "tile_door", threshold, ColorRGBA{68, 62, 54, 255});
                 }
             }
         }
     }
 
+    // Wall ambient occlusion floor shadows
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 4, 6, 10, 115);
-    for (int ty = 0; ty < room.height(); ++ty) {
-        for (int tx = 0; tx < room.width(); ++tx) {
+    SDL_SetRenderDrawColor(renderer_, 4, 6, 10, 120);
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
             const TileType type = room.tileAt(tx, ty);
             if (type != TileType::Floor && type != TileType::Door) {
                 continue;
@@ -364,11 +378,11 @@ void Renderer25D::renderFloorPass(const Room& room, const AssetManager& assets) 
                 static_cast<float>(ty) * tileSize,
             });
 
-            if (room.tileAt(tx, ty - 1) == TileType::Wall) {
+            if (room.isBlockingTile(tx, ty - 1)) {
                 const SDL_FRect southShadow{topLeft.x, topLeft.y, tileSize, 16.0f};
                 SDL_RenderFillRect(renderer_, &southShadow);
             }
-            if (room.tileAt(tx - 1, ty) == TileType::Wall) {
+            if (room.isBlockingTile(tx - 1, ty)) {
                 const SDL_FRect eastShadow{topLeft.x, topLeft.y, 10.0f, tileSize};
                 SDL_RenderFillRect(renderer_, &eastShadow);
             }
@@ -403,7 +417,6 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
         drawTextureOrRect(assets, "enemy_dead", corpseRect, ColorRGBA{58, 42, 46, 255});
     }
 
-    // Collectible lore notes on floor
     for (const auto& note : room.groundNotes()) {
         const Vec2 screenPos = worldToScreen(note.position);
         const SDL_FRect pageGlow{
@@ -443,7 +456,6 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
         }
     }
 
-    // Ground items
     for (const auto& groundItem : room.groundItems()) {
         const Vec2 screenPos = worldToScreen(groundItem.position);
 
@@ -467,6 +479,67 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
     }
 }
 
+void Renderer25D::renderClosedDoorBlock(const WorldDoor& door,
+                                        const AssetManager& assets) {
+    constexpr float tileSize = Room::kTileSize;
+    constexpr float wallHeight = Room::kWallHeight;
+
+    const Vec2 groundTopLeft = worldToScreen(Vec2{
+        static_cast<float>(door.tileX) * tileSize,
+        static_cast<float>(door.tileY) * tileSize,
+    });
+    const float groundBottomY = groundTopLeft.y + tileSize;
+
+    const bool codeLocked = (door.lockType == DoorLockType::CodePuzzle);
+
+    // 2.5D heavy security door front face
+    const SDL_FRect frontRect{
+        groundTopLeft.x,
+        groundBottomY - wallHeight,
+        tileSize,
+        wallHeight,
+    };
+    drawTextureOrRect(
+        assets,
+        "tile_door",
+        frontRect,
+        codeLocked ? ColorRGBA{72, 68, 56, 255} : ColorRGBA{84, 52, 48, 255});
+
+    // 2.5D heavy security door top cap
+    const SDL_FRect roofRect{
+        groundTopLeft.x,
+        groundTopLeft.y - wallHeight,
+        tileSize,
+        tileSize,
+    };
+    drawTextureOrRect(
+        assets,
+        "tile_door",
+        roofRect,
+        codeLocked ? ColorRGBA{102, 96, 78, 255} : ColorRGBA{118, 74, 66, 255});
+
+    if (assets.getTexture("tile_door") == nullptr) {
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(renderer_, 34, 36, 42, 255);
+        SDL_RenderRect(renderer_, &roofRect);
+        SDL_RenderRect(renderer_, &frontRect);
+
+        // Lock indicator bar across the door
+        const SDL_FRect lockBar{
+            frontRect.x + 12.0f,
+            frontRect.y + 18.0f,
+            frontRect.w - 24.0f,
+            8.0f,
+        };
+        if (codeLocked) {
+            SDL_SetRenderDrawColor(renderer_, 238, 186, 62, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 224, 58, 64, 255);
+        }
+        SDL_RenderFillRect(renderer_, &lockBar);
+    }
+}
+
 void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
                                         const AssetManager& assets) {
     const Vec2 screenPos = worldToScreen(prop.position);
@@ -484,7 +557,6 @@ void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
             return;
         }
 
-        // 2.5D Storage Chest placeholder (front body + elevated lid + brass lock)
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
         const SDL_FRect frontBody{screenPos.x - 24.0f, screenPos.y - 16.0f, 48.0f, 28.0f};
         SDL_SetRenderDrawColor(renderer_, 92, 62, 38, 255);
@@ -501,8 +573,7 @@ void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
         const SDL_FRect clasp{screenPos.x - 5.0f, screenPos.y - 18.0f, 10.0f, 12.0f};
         SDL_SetRenderDrawColor(renderer_, 228, 186, 76, 255);
         SDL_RenderFillRect(renderer_, &clasp);
-    } else {
-        // Hex Altar (2.5D obsidian ritual pedestal + crimson basin)
+    } else if (prop.kind == InteractiveKind::HexAltar) {
         const SDL_FRect shadow{screenPos.x - 28.0f, screenPos.y - 8.0f, 56.0f, 26.0f};
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(renderer_, 8, 4, 8, 165);
@@ -517,16 +588,49 @@ void Renderer25D::renderInteractiveProp(const InteractiveObject& prop,
 
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
         const SDL_FRect pillarFront{screenPos.x - 22.0f, screenPos.y - 24.0f, 44.0f, 36.0f};
-        SDL_SetRenderDrawColor(renderer_, 42, 32, 48, 255);
+        SDL_SetRenderDrawColor(
+            renderer_, prop.used ? 36 : 46, prop.used ? 36 : 32, prop.used ? 40 : 52, 255);
         SDL_RenderFillRect(renderer_, &pillarFront);
 
         const SDL_FRect altarCap{screenPos.x - 25.0f, screenPos.y - 44.0f, 50.0f, 22.0f};
-        SDL_SetRenderDrawColor(renderer_, 66, 48, 74, 255);
+        SDL_SetRenderDrawColor(
+            renderer_, prop.used ? 52 : 70, prop.used ? 52 : 48, prop.used ? 56 : 78, 255);
         SDL_RenderFillRect(renderer_, &altarCap);
 
-        const SDL_FRect bloodBasin{screenPos.x - 15.0f, screenPos.y - 39.0f, 30.0f, 12.0f};
-        SDL_SetRenderDrawColor(renderer_, 214, 38, 56, 255);
-        SDL_RenderFillRect(renderer_, &bloodBasin);
+        const SDL_FRect basin{screenPos.x - 15.0f, screenPos.y - 39.0f, 30.0f, 12.0f};
+        if (prop.used) {
+            // Extinguished ash-gray basin once the single Hex pact is consumed
+            SDL_SetRenderDrawColor(renderer_, 68, 66, 70, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 218, 36, 54, 255);
+        }
+        SDL_RenderFillRect(renderer_, &basin);
+    } else if (prop.kind == InteractiveKind::Keypad) {
+        const SDL_FRect fullRect{screenPos.x - 14.0f, screenPos.y - 36.0f, 28.0f, 42.0f};
+        if (const Texture* tex = assets.getTexture("obj_keypad");
+            tex != nullptr && tex->valid()) {
+            tex->render(renderer_, fullRect);
+            return;
+        }
+
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        const SDL_FRect stand{screenPos.x - 6.0f, screenPos.y - 16.0f, 12.0f, 22.0f};
+        SDL_SetRenderDrawColor(renderer_, 58, 64, 76, 255);
+        SDL_RenderFillRect(renderer_, &stand);
+
+        const SDL_FRect head{screenPos.x - 13.0f, screenPos.y - 36.0f, 26.0f, 22.0f};
+        SDL_SetRenderDrawColor(renderer_, 86, 96, 114, 255);
+        SDL_RenderFillRect(renderer_, &head);
+        SDL_SetRenderDrawColor(renderer_, 32, 36, 44, 255);
+        SDL_RenderRect(renderer_, &head);
+
+        const SDL_FRect led{screenPos.x - 7.0f, screenPos.y - 32.0f, 14.0f, 6.0f};
+        if (prop.solved) {
+            SDL_SetRenderDrawColor(renderer_, 64, 224, 112, 255);
+        } else {
+            SDL_SetRenderDrawColor(renderer_, 238, 178, 52, 255);
+        }
+        SDL_RenderFillRect(renderer_, &led);
     }
 }
 
@@ -543,7 +647,7 @@ void Renderer25D::renderWallBlock(const Room& room,
     });
     const float groundBottomY = groundTopLeft.y + tileSize;
 
-    if (room.tileAt(tx, ty + 1) != TileType::Wall) {
+    if (!room.isWallTile(tx, ty + 1)) {
         const SDL_FRect frontRect{
             groundTopLeft.x,
             groundBottomY - wallHeight,
@@ -590,11 +694,11 @@ void Renderer25D::renderWallBlock(const Room& room,
     if (assets.getTexture("tile_wall_top") == nullptr) {
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer_, 132, 144, 170, 255);
-        if (room.tileAt(tx, ty - 1) != TileType::Wall) {
+        if (!room.isWallTile(tx, ty - 1)) {
             const SDL_FRect northLip{roofRect.x, roofRect.y, roofRect.w, 3.0f};
             SDL_RenderFillRect(renderer_, &northLip);
         }
-        if (room.tileAt(tx, ty + 1) != TileType::Wall) {
+        if (!room.isWallTile(tx, ty + 1)) {
             const SDL_FRect southLip{
                 roofRect.x,
                 roofRect.y + roofRect.h - 3.0f,
@@ -604,11 +708,11 @@ void Renderer25D::renderWallBlock(const Room& room,
             SDL_RenderFillRect(renderer_, &southLip);
         }
         SDL_SetRenderDrawColor(renderer_, 76, 84, 102, 255);
-        if (room.tileAt(tx - 1, ty) != TileType::Wall) {
+        if (!room.isWallTile(tx - 1, ty)) {
             const SDL_FRect westLip{roofRect.x, roofRect.y, 2.0f, roofRect.h};
             SDL_RenderFillRect(renderer_, &westLip);
         }
-        if (room.tileAt(tx + 1, ty) != TileType::Wall) {
+        if (!room.isWallTile(tx + 1, ty)) {
             const SDL_FRect eastLip{
                 roofRect.x + roofRect.w - 2.0f,
                 roofRect.y,
@@ -682,33 +786,6 @@ void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
         SDL_SetRenderDrawColor(renderer_, 245, 50, 55, 255);
         SDL_RenderFillRect(renderer_, &leftEye);
         SDL_RenderFillRect(renderer_, &rightEye);
-    }
-
-    if (enemy.health() < enemy.maxHealth() - 0.1f) {
-        const float ratio = std::clamp(enemy.health() / enemy.maxHealth(), 0.0f, 1.0f);
-        const SDL_FRect barBg{feetScreen.x - 16.0f, feetScreen.y - 56.0f, 32.0f, 5.0f};
-        const SDL_FRect barFg{
-            feetScreen.x - 15.0f,
-            feetScreen.y - 55.0f,
-            30.0f * ratio,
-            3.0f,
-        };
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-        SDL_SetRenderDrawColor(renderer_, 20, 20, 24, 255);
-        SDL_RenderFillRect(renderer_, &barBg);
-        SDL_SetRenderDrawColor(renderer_, 210, 52, 58, 255);
-        SDL_RenderFillRect(renderer_, &barFg);
-    }
-
-    if (enemy.state() == EnemyState::Chasing) {
-        drawScaledText(
-            feetScreen.x - 4.0f, feetScreen.y - 72.0f, 1.5f, ColorRGBA{250, 70, 70, 255}, "!");
-    } else if (enemy.state() == EnemyState::Investigating) {
-        drawScaledText(feetScreen.x - 4.0f,
-                       feetScreen.y - 72.0f,
-                       1.5f,
-                       ColorRGBA{240, 200, 80, 255},
-                       "?");
     }
 }
 
@@ -846,87 +923,143 @@ void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
 void Renderer25D::renderProceduralRadialGlow(Vec2 center,
                                              float radius,
                                              SDL_FColor innerColor) {
-    constexpr int kSegments = 24;
-    SDL_Vertex vertices[kSegments + 2]{};
-    int indices[kSegments * 3]{};
+    constexpr int kSegments = 28;
+    // Two-ring smooth radial falloff (center -> 55% mid ring -> 100% feathered edge)
+    SDL_Vertex vertices[1 + (kSegments + 1) * 2]{};
+    int indices[kSegments * 9]{};
 
     vertices[0].position = SDL_FPoint{center.x, center.y};
     vertices[0].color = innerColor;
 
+    const float midRadius = radius * 0.55f;
+    const SDL_FColor midColor{
+        innerColor.r * 0.52f,
+        innerColor.g * 0.52f,
+        innerColor.b * 0.54f,
+        innerColor.a * 0.52f,
+    };
     const SDL_FColor outerColor{0.0f, 0.0f, 0.0f, 0.0f};
+
     for (int i = 0; i <= kSegments; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(kSegments);
         const float angle = t * 2.0f * std::numbers::pi_v<float>;
-        vertices[i + 1].position = SDL_FPoint{
-            center.x + std::cos(angle) * radius,
-            center.y + std::sin(angle) * radius,
-        };
-        vertices[i + 1].color = outerColor;
+        const float cs = std::cos(angle);
+        const float sn = std::sin(angle);
+
+        vertices[1 + i].position =
+            SDL_FPoint{center.x + cs * midRadius, center.y + sn * midRadius};
+        vertices[1 + i].color = midColor;
+
+        const int outerBase = 1 + (kSegments + 1);
+        vertices[outerBase + i].position =
+            SDL_FPoint{center.x + cs * radius, center.y + sn * radius};
+        vertices[outerBase + i].color = outerColor;
     }
 
+    const int outerBase = 1 + (kSegments + 1);
     for (int i = 0; i < kSegments; ++i) {
-        indices[i * 3 + 0] = 0;
-        indices[i * 3 + 1] = i + 1;
-        indices[i * 3 + 2] = i + 2;
+        const int mA = 1 + i;
+        const int mB = 1 + i + 1;
+        const int oA = outerBase + i;
+        const int oB = outerBase + i + 1;
+
+        indices[i * 9 + 0] = 0;
+        indices[i * 9 + 1] = mA;
+        indices[i * 9 + 2] = mB;
+
+        indices[i * 9 + 3] = mA;
+        indices[i * 9 + 4] = oA;
+        indices[i * 9 + 5] = oB;
+
+        indices[i * 9 + 6] = mA;
+        indices[i * 9 + 7] = oB;
+        indices[i * 9 + 8] = mB;
     }
 
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_ADD);
-    SDL_RenderGeometry(
-        renderer_, nullptr, vertices, kSegments + 2, indices, kSegments * 3);
+    SDL_RenderGeometry(renderer_,
+                       nullptr,
+                       vertices,
+                       1 + (kSegments + 1) * 2,
+                       indices,
+                       kSegments * 9);
 }
 
-void Renderer25D::renderProceduralFlashlightCone(Vec2 origin,
-                                                 float angleRadians,
-                                                 float range) {
-    constexpr int kRays = 28;
+void Renderer25D::renderWallClippedFlashlightCone(const Room& room,
+                                                  const Player& player,
+                                                  const Texture* optionalConeTex) {
+    constexpr int kRays = 48;
+    const Vec2 originWorld = player.flashlightOriginWorld();
+    const Vec2 originScreen = worldToScreen(originWorld);
+    const float aimRad = player.aimAngleRadians();
+    const float maxRange = player.senses().visionRange * 1.08f;
+
+    std::array<float, kRays + 1> clippedRanges{};
+    for (int i = 0; i <= kRays; ++i) {
+        const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
+        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const Vec2 rayDir{std::cos(rayAngle), std::sin(rayAngle)};
+
+        const float hitDist =
+            room.raycastWallDistance(player.position(), rayDir, maxRange);
+        clippedRanges[static_cast<std::size_t>(i)] = std::min(maxRange, hitDist + 28.0f);
+    }
+
     std::vector<SDL_Vertex> vertices;
     std::vector<int> indices;
     vertices.reserve(1 + (kRays + 1) * 2);
     indices.reserve(kRays * 9);
 
-    const SDL_FColor originColor{1.0f, 0.95f, 0.82f, 1.0f};
-    vertices.push_back(SDL_Vertex{{origin.x, origin.y}, originColor, {0.0f, 0.0f}});
+    const SDL_FColor originColor{1.0f, 0.98f, 0.88f, 1.0f};
+    vertices.push_back(SDL_Vertex{{originScreen.x, originScreen.y}, originColor, {0.0f, 0.5f}});
 
-    const float midRange = range * 0.68f;
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = angleRadians + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float r = clippedRanges[static_cast<std::size_t>(i)];
+        const float midR = std::min(r * 0.82f, maxRange * 0.74f);
+
         const float angularWeight =
-            std::max(0.0f, std::cos(u * std::numbers::pi_v<float> * 0.5f));
-        const float intensity = angularWeight * angularWeight * 0.88f;
+            std::max(0.0f, std::cos(u * std::numbers::pi_v<float> * 0.46f));
+        const float distAtten = 1.0f - 0.18f * (midR / std::max(1.0f, maxRange));
+        const float intensity = std::min(1.0f, angularWeight * distAtten * 1.05f);
 
         const SDL_FColor midColor{
             intensity * 1.0f,
-            intensity * 0.93f,
-            intensity * 0.76f,
+            intensity * 0.95f,
+            intensity * 0.82f,
             intensity,
         };
+        const float vCoord = (u + 1.0f) * 0.5f;
         vertices.push_back(SDL_Vertex{
-            {origin.x + std::cos(rayAngle) * midRange,
-             origin.y + std::sin(rayAngle) * midRange},
+            {originScreen.x + std::cos(rayAngle) * midR,
+             originScreen.y + std::sin(rayAngle) * midR},
             midColor,
-            {0.0f, 0.0f},
+            {midR / std::max(1.0f, maxRange), vCoord},
         });
     }
 
-    const int outerRingStart = static_cast<int>(vertices.size());
+    const int outerStart = static_cast<int>(vertices.size());
     const SDL_FColor zeroColor{0.0f, 0.0f, 0.0f, 0.0f};
     for (int i = 0; i <= kRays; ++i) {
         const float u = (static_cast<float>(i) / static_cast<float>(kRays)) * 2.0f - 1.0f;
-        const float rayAngle = angleRadians + u * kFlashlightHalfAngleRad;
+        const float rayAngle = aimRad + u * kFlashlightHalfAngleRad;
+        const float r = clippedRanges[static_cast<std::size_t>(i)];
+        const float vCoord = (u + 1.0f) * 0.5f;
+
         vertices.push_back(SDL_Vertex{
-            {origin.x + std::cos(rayAngle) * range,
-             origin.y + std::sin(rayAngle) * range},
+            {originScreen.x + std::cos(rayAngle) * r,
+             originScreen.y + std::sin(rayAngle) * r},
             zeroColor,
-            {0.0f, 0.0f},
+            {1.0f, vCoord},
         });
     }
 
     for (int i = 0; i < kRays; ++i) {
         const int midA = 1 + i;
         const int midB = 1 + i + 1;
-        const int outA = outerRingStart + i;
-        const int outB = outerRingStart + i + 1;
+        const int outA = outerStart + i;
+        const int outB = outerStart + i + 1;
 
         indices.push_back(0);
         indices.push_back(midA);
@@ -941,9 +1074,12 @@ void Renderer25D::renderProceduralFlashlightCone(Vec2 origin,
         indices.push_back(midB);
     }
 
+    SDL_Texture* rawTex =
+        (optionalConeTex != nullptr && optionalConeTex->valid()) ? optionalConeTex->get()
+                                                                 : nullptr;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_ADD);
     SDL_RenderGeometry(renderer_,
-                       nullptr,
+                       rawTex,
                        vertices.data(),
                        static_cast<int>(vertices.size()),
                        indices.data(),
@@ -964,59 +1100,37 @@ void Renderer25D::renderLightingPass(const Room& room,
         return;
     }
 
-    const ColorRGBA ambient = room.ambientColor();
+    // Subtle deep shadow ambient (~12-16 / 255) instead of pure RGB(0,0,0)
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, ambient.r, ambient.g, ambient.b, 255);
+    SDL_SetRenderDrawColor(renderer_, 13, 15, 22, 255);
     SDL_RenderClear(renderer_);
 
-    // Safe Room warm lantern / Hex Altar glow
-    for (const auto& prop : room.interactiveObjects()) {
-        const Vec2 propScreen = worldToScreen(Vec2{prop.position.x, prop.position.y - 24.0f});
-        if (prop.kind == InteractiveKind::HexAltar) {
-            renderProceduralRadialGlow(
-                propScreen, 210.0f, SDL_FColor{0.78f, 0.22f, 0.34f, 1.0f});
-        } else if (prop.kind == InteractiveKind::Chest) {
-            renderProceduralRadialGlow(
-                propScreen, 150.0f, SDL_FColor{0.55f, 0.42f, 0.24f, 1.0f});
-        }
-    }
-
+    // Soft ~104px circular gradient around the player + warm inner core so player texture & nearby walls are always clearly visible
     const Vec2 playerBodyScreen =
         worldToScreen(Vec2{player.position().x, player.position().y - 20.0f});
     renderProceduralRadialGlow(
-        playerBodyScreen, 86.0f, SDL_FColor{0.34f, 0.36f, 0.44f, 1.0f});
+        playerBodyScreen, kPlayerAuraRadius, SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
+    renderProceduralRadialGlow(
+        playerBodyScreen, kPlayerCoreGlowRadius, SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
 
-    const Vec2 coneOrigin = worldToScreen(player.flashlightOriginWorld());
-    const float visionRange = player.senses().visionRange;
-
-    if (const Texture* coneTex = assets.getTexture("light_cone");
-        coneTex != nullptr && coneTex->valid()) {
+    // Wider & brighter wall-clipped main flashlight cone
+    const Texture* coneTex = assets.getTexture("light_cone");
+    if (coneTex != nullptr) {
         coneTex->setBlendMode(SDL_BLENDMODE_ADD);
-        const float coneWidth = visionRange * 1.15f;
-        const SDL_FRect dstRect{
-            coneOrigin.x,
-            coneOrigin.y - coneWidth * 0.5f,
-            visionRange,
-            coneWidth,
-        };
-        const SDL_FPoint pivot{0.0f, coneWidth * 0.5f};
-        coneTex->renderRotated(
-            renderer_, dstRect, player.aimAngleDegrees(), &pivot, SDL_FLIP_NONE);
-    } else {
-        renderProceduralFlashlightCone(
-            coneOrigin, player.aimAngleRadians(), visionRange);
     }
+    renderWallClippedFlashlightCone(room, player, coneTex);
 
+    // Brief muzzle flash right at barrel when firing pistol
     if (overlay.bulletTracers != nullptr) {
         for (const auto& tracer : *overlay.bulletTracers) {
             const float ratio =
                 std::clamp(tracer.timer / std::max(0.001f, tracer.duration), 0.0f, 1.0f);
-            if (ratio > 0.35f) {
+            if (ratio > 0.45f) {
                 const Vec2 flashPos = worldToScreen(tracer.startWorld);
                 renderProceduralRadialGlow(
                     flashPos,
-                    240.0f,
-                    SDL_FColor{0.95f * ratio, 0.78f * ratio, 0.45f * ratio, 1.0f});
+                    95.0f,
+                    SDL_FColor{0.85f * ratio, 0.70f * ratio, 0.40f * ratio, 1.0f});
             }
         }
     }
@@ -1039,7 +1153,7 @@ void Renderer25D::renderNoiseRingsPass(const SceneOverlayState& overlay) {
             1.0f - std::clamp(ring.timer / std::max(0.001f, ring.duration), 0.0f, 1.0f);
         const float radius = ring.maxRadius * progress;
         const std::uint8_t alpha =
-            static_cast<std::uint8_t>((1.0f - progress) * 190.0f);
+            static_cast<std::uint8_t>((1.0f - progress) * 185.0f);
 
         const Vec2 center = worldToScreen(ring.originWorld);
         for (int i = 0; i <= kSegments; ++i) {
@@ -1057,206 +1171,88 @@ void Renderer25D::renderNoiseRingsPass(const SceneOverlayState& overlay) {
     }
 }
 
-void Renderer25D::renderSixthSensePass(const Player& player,
-                                       const SceneOverlayState& overlay) {
+void Renderer25D::renderSixthSensePass(const SceneOverlayState& overlay) {
     if (overlay.sixthSensePulses == nullptr || overlay.sixthSensePulses->empty()) {
         return;
     }
 
-    constexpr int kRingSegs = 28;
-    constexpr int kArcSegs = 12;
-    std::array<SDL_FPoint, kRingSegs + 1> ringPts{};
-    std::array<SDL_FPoint, kArcSegs + 1> arcPts{};
-
-    const Vec2 playerCenter =
-        worldToScreen(Vec2{player.position().x, player.position().y - 18.0f});
+    constexpr int kRingSegs = 32;
+    std::array<SDL_FPoint, kRingSegs + 1> outerRing{};
+    std::array<SDL_FPoint, kRingSegs + 1> innerRing{};
 
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     for (const auto& pulse : *overlay.sixthSensePulses) {
         const float progress =
             1.0f - std::clamp(pulse.timer / std::max(0.001f, pulse.duration), 0.0f, 1.0f);
         const float fade = std::sin(progress * std::numbers::pi_v<float>);
-        const std::uint8_t alpha = static_cast<std::uint8_t>(fade * 215.0f);
-        const float r = 10.0f + pulse.maxRadius * progress;
+        const std::uint8_t outerAlpha = static_cast<std::uint8_t>(fade * 225.0f);
+        const std::uint8_t innerAlpha = static_cast<std::uint8_t>(fade * 170.0f);
 
-        // 1. Pulsing crimson signal behind the wall at threat location
-        const Vec2 targetScreen =
-            worldToScreen(Vec2{pulse.targetWorld.x, pulse.targetWorld.y - 16.0f});
+        const float rOuter = 8.0f + pulse.maxRadius * progress;
+        const float rInner = std::max(4.0f, rOuter * 0.52f);
+
+        const Vec2 center =
+            worldToScreen(Vec2{pulse.originWorld.x, pulse.originWorld.y - 16.0f});
+
         for (int i = 0; i <= kRingSegs; ++i) {
             const float a =
                 (static_cast<float>(i) / static_cast<float>(kRingSegs)) * 2.0f *
                 std::numbers::pi_v<float>;
-            ringPts[static_cast<std::size_t>(i)] = SDL_FPoint{
-                targetScreen.x + std::cos(a) * r,
-                targetScreen.y + std::sin(a) * r,
-            };
+            const float cs = std::cos(a);
+            const float sn = std::sin(a);
+            outerRing[static_cast<std::size_t>(i)] =
+                SDL_FPoint{center.x + cs * rOuter, center.y + sn * rOuter};
+            innerRing[static_cast<std::size_t>(i)] =
+                SDL_FPoint{center.x + cs * rInner, center.y + sn * rInner};
         }
-        SDL_SetRenderDrawColor(renderer_, 235, 38, 52, alpha);
-        SDL_RenderLines(renderer_, ringPts.data(), kRingSegs + 1);
 
-        const SDL_FRect coreDot{targetScreen.x - 3.0f, targetScreen.y - 3.0f, 6.0f, 6.0f};
-        SDL_RenderFillRect(renderer_, &coreDot);
+        // Crimson outer wave + pale white-rose inner echo on top of pitch-black mask
+        SDL_SetRenderDrawColor(renderer_, 235, 38, 52, outerAlpha);
+        SDL_RenderLines(renderer_, outerRing.data(), kRingSegs + 1);
 
-        // 2. Directional crimson arc around player pointing toward the hidden enemy
-        const Vec2 dirVec = targetScreen - playerCenter;
-        if (dirVec.lengthSquared() > 16.0f) {
-            const float baseAngle = std::atan2(dirVec.y, dirVec.x);
-            constexpr float kArcSpread = 0.28f;
-            constexpr float kOrbitRadius = 52.0f;
-            for (int i = 0; i <= kArcSegs; ++i) {
-                const float u =
-                    (static_cast<float>(i) / static_cast<float>(kArcSegs)) * 2.0f - 1.0f;
-                const float a = baseAngle + u * kArcSpread;
-                arcPts[static_cast<std::size_t>(i)] = SDL_FPoint{
-                    playerCenter.x + std::cos(a) * kOrbitRadius,
-                    playerCenter.y + std::sin(a) * kOrbitRadius,
-                };
-            }
-            SDL_SetRenderDrawColor(renderer_, 248, 55, 68, alpha);
-            SDL_RenderLines(renderer_, arcPts.data(), kArcSegs + 1);
-        }
+        SDL_SetRenderDrawColor(renderer_, 255, 205, 210, innerAlpha);
+        SDL_RenderLines(renderer_, innerRing.data(), kRingSegs + 1);
     }
 }
 
-void Renderer25D::renderHudPass(const Player& player,
-                                const AssetManager& assets,
-                                const SceneOverlayState& overlay) {
+void Renderer25D::renderPostEffectsPass(const Player& player,
+                                        const SceneOverlayState& overlay) {
     const float viewW = static_cast<float>(viewportWidth_);
     const float viewH = static_cast<float>(viewportHeight_);
 
-    if (player.hurtFlashRatio() > 0.01f) {
-        const std::uint8_t redAlpha =
-            static_cast<std::uint8_t>(player.hurtFlashRatio() * 95.0f);
+    // Visceral blood vignette when hit (replaces HUD health bar during live gameplay)
+    const float hpRatio = std::clamp(
+        player.senses().health / std::max(1.0f, player.senses().maxHealth), 0.0f, 1.0f);
+    const float dangerPulse =
+        hpRatio < 0.30f ? 0.14f : 0.0f;
+    const float redIntensity = std::max(player.hurtFlashRatio() * 0.42f, dangerPulse);
+
+    if (redIntensity > 0.01f) {
+        const std::uint8_t redAlpha = static_cast<std::uint8_t>(redIntensity * 255.0f);
         const SDL_FRect screenRect{0.0f, 0.0f, viewW, viewH};
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 185, 20, 28, redAlpha);
+        SDL_SetRenderDrawColor(renderer_, 175, 16, 24, redAlpha);
         SDL_RenderFillRect(renderer_, &screenRect);
     }
 
-    const float hpRatio = std::clamp(
-        player.senses().health / std::max(1.0f, player.senses().maxHealth), 0.0f, 1.0f);
-    const SDL_FRect hpPanel{20.0f, viewH - 76.0f, 220.0f, 54.0f};
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 12, 15, 22, 210);
-    SDL_RenderFillRect(renderer_, &hpPanel);
-    SDL_SetRenderDrawColor(renderer_, 70, 80, 98, 220);
-    SDL_RenderRect(renderer_, &hpPanel);
-
-    char hpBuf[64]{};
-    std::snprintf(hpBuf,
-                  sizeof(hpBuf),
-                  "ZDROWIE: %.0f / %.0f",
-                  player.senses().health,
-                  player.senses().maxHealth);
-    drawScaledText(30.0f, viewH - 68.0f, 1.5f, ColorRGBA{225, 230, 240, 255}, hpBuf);
-
-    const SDL_FRect hpBarBg{30.0f, viewH - 44.0f, 200.0f, 14.0f};
-    const SDL_FRect hpBarFg{32.0f, viewH - 42.0f, 196.0f * hpRatio, 10.0f};
-    SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 32, 24, 28, 255);
-    SDL_RenderFillRect(renderer_, &hpBarBg);
-    const ColorRGBA barColor = hpRatio > 0.5f   ? ColorRGBA{64, 178, 102, 255}
-                               : hpRatio > 0.25f ? ColorRGBA{218, 164, 58, 255}
-                                                 : ColorRGBA{208, 54, 58, 255};
-    SDL_SetRenderDrawColor(renderer_, barColor.r, barColor.g, barColor.b, 255);
-    SDL_RenderFillRect(renderer_, &hpBarFg);
-
-    constexpr float kSlotSize = 56.0f;
-    constexpr float kSlotGap = 8.0f;
-    const float totalStripW =
-        static_cast<float>(Inventory::kMaxSlots) * kSlotSize +
-        static_cast<float>(Inventory::kMaxSlots - 1) * kSlotGap;
-    const float startX = (viewW - totalStripW) * 0.5f;
-    const float slotY = viewH - 78.0f;
-
-    const Inventory& inv = player.inventory();
-    for (std::size_t i = 0; i < Inventory::kMaxSlots; ++i) {
-        const float sx = startX + static_cast<float>(i) * (kSlotSize + kSlotGap);
-        const SDL_FRect slotRect{sx, slotY, kSlotSize, kSlotSize};
-        const bool isEquipped =
-            inv.equippedSlot().has_value() && *inv.equippedSlot() == i;
-
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(
-            renderer_, isEquipped ? 42 : 16, isEquipped ? 36 : 20, isEquipped ? 22 : 28, 220);
-        SDL_RenderFillRect(renderer_, &slotRect);
-
-        SDL_SetRenderDrawColor(renderer_,
-                               isEquipped ? 240 : 78,
-                               isEquipped ? 188 : 88,
-                               isEquipped ? 76 : 108,
-                               255);
-        SDL_RenderRect(renderer_, &slotRect);
-
-        char keyNum[8]{};
-        std::snprintf(keyNum, sizeof(keyNum), "%zu", i + 1);
-        drawScaledText(sx + 4.0f, slotY + 4.0f, 1.25f, ColorRGBA{165, 175, 195, 255}, keyNum);
-
-        const auto& slotOpt = inv.slot(i);
-        if (slotOpt.has_value()) {
-            const SDL_FRect iconRect{sx + 12.0f, slotY + 8.0f, 32.0f, 32.0f};
-            drawItemGraphic(assets, *slotOpt, iconRect);
-
-            char badge[24]{};
-            if (slotOpt->type == ItemType::MeleeWeapon) {
-                std::snprintf(badge, sizeof(badge), "%d/%d", slotOpt->durability, slotOpt->maxDurability);
-            } else if (slotOpt->type == ItemType::Pistol) {
-                std::snprintf(badge, sizeof(badge), "%d/%d", slotOpt->ammo, inv.totalReservePistolAmmo());
-            } else if (slotOpt->type == ItemType::PistolAmmo) {
-                std::snprintf(badge, sizeof(badge), "x%d", slotOpt->quantity);
-            } else if (slotOpt->type == ItemType::Medkit) {
-                std::snprintf(badge, sizeof(badge), "MED");
-            } else if (slotOpt->type == ItemType::Key) {
-                std::snprintf(badge, sizeof(badge), "KEY");
-            }
-            drawScaledText(
-                sx + 5.0f, slotY + 42.0f, 1.15f, ColorRGBA{235, 225, 195, 255}, badge);
-        }
+    // Minimal diegetic world-anchored interaction tag right over the nearby object
+    if (overlay.worldPrompt != nullptr && !overlay.worldPrompt->text.empty() &&
+        player.isAlive()) {
+        const Vec2 anchor = worldToScreen(overlay.worldPrompt->worldPos);
+        const float textW =
+            static_cast<float>(overlay.worldPrompt->text.size()) * 10.4f;
+        drawScaledText(anchor.x - textW * 0.5f,
+                       anchor.y - 44.0f,
+                       1.3f,
+                       ColorRGBA{238, 226, 178, 235},
+                       overlay.worldPrompt->text);
     }
 
-    if (const ItemInstance* eq = inv.equippedItem(); eq != nullptr) {
-        const std::string eqLabel = "Bron [LPM]: " + eq->name;
-        drawScaledText(
-            startX, slotY - 20.0f, 1.4f, ColorRGBA{240, 205, 120, 255}, eqLabel);
-    } else {
-        drawScaledText(startX,
-                       slotY - 20.0f,
-                       1.4f,
-                       ColorRGBA{145, 155, 175, 220},
-                       "Brak wyposazonej broni ([1-6] wybierz slot)");
-    }
-
-    if (!overlay.interactionPrompt.empty() && player.isAlive()) {
-        const float promptW = static_cast<float>(overlay.interactionPrompt.size()) * 12.0f;
-        drawScaledText((viewW - promptW) * 0.5f,
-                       slotY - 48.0f,
-                       1.5f,
-                       ColorRGBA{250, 232, 140, 255},
-                       overlay.interactionPrompt);
-    }
-
-    if (!overlay.statusMessage.empty() && overlay.statusAlpha > 0.01f) {
-        const std::uint8_t a =
-            static_cast<std::uint8_t>(std::clamp(overlay.statusAlpha, 0.0f, 1.0f) * 255.0f);
-        const float msgW = static_cast<float>(overlay.statusMessage.size()) * 12.0f;
-        drawScaledText((viewW - msgW) * 0.5f,
-                       38.0f,
-                       1.5f,
-                       ColorRGBA{235, 240, 248, a},
-                       overlay.statusMessage);
-    }
-
-    drawScaledText(
-        20.0f,
-        14.0f,
-        1.25f,
-        ColorRGBA{165, 180, 205, 215},
-        "[TAB] Menu/Mapa/Notatnik  [WASD] Ruch  [LPM] Atak  [E] Interakcja  [R] Przeladuj");
-
+    // Death screen
     if (!player.isAlive()) {
         const SDL_FRect full{0.0f, 0.0f, viewW, viewH};
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 18, 4, 6, 195);
+        SDL_SetRenderDrawColor(renderer_, 14, 3, 5, 215);
         SDL_RenderFillRect(renderer_, &full);
 
         const std::string deadTitle = "NIE ZYJESZ";
@@ -1264,22 +1260,22 @@ void Renderer25D::renderHudPass(const Player& player,
         drawScaledText((viewW - static_cast<float>(deadTitle.size()) * 24.0f) * 0.5f,
                        viewH * 0.42f,
                        3.0f,
-                       ColorRGBA{230, 55, 60, 255},
+                       ColorRGBA{225, 48, 54, 255},
                        deadTitle);
         drawScaledText((viewW - static_cast<float>(deadSub.size()) * 14.0f) * 0.5f,
                        viewH * 0.52f,
                        1.75f,
-                       ColorRGBA{230, 225, 220, 255},
+                       ColorRGBA{220, 215, 210, 255},
                        deadSub);
     }
 }
 
 void Renderer25D::renderReticle(Vec2 mouseScreenPos) {
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer_, 235, 225, 195, 160);
+    SDL_SetRenderDrawColor(renderer_, 220, 212, 188, 130);
 
-    const SDL_FRect horizontal{mouseScreenPos.x - 7.0f, mouseScreenPos.y - 1.0f, 14.0f, 2.0f};
-    const SDL_FRect vertical{mouseScreenPos.x - 1.0f, mouseScreenPos.y - 7.0f, 2.0f, 14.0f};
+    const SDL_FRect horizontal{mouseScreenPos.x - 6.0f, mouseScreenPos.y - 1.0f, 12.0f, 2.0f};
+    const SDL_FRect vertical{mouseScreenPos.x - 1.0f, mouseScreenPos.y - 6.0f, 2.0f, 12.0f};
     SDL_RenderFillRect(renderer_, &horizontal);
     SDL_RenderFillRect(renderer_, &vertical);
 }
@@ -1296,22 +1292,38 @@ void Renderer25D::renderScene(const Room& room,
     SDL_GetRenderOutputSize(renderer_, &viewportWidth_, &viewportHeight_);
 
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 6, 7, 11, 255);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
 
-    // Pass 1: Floor, doors, AO shadows, corpses, notes, and ground items
-    renderFloorPass(room, assets);
+    // Compute visible tile bounds with generous padding for 2.5D wall height
+    const Vec2 topLeftWorld = screenToWorld(Vec2{-128.0f, -128.0f});
+    const Vec2 bottomRightWorld = screenToWorld(Vec2{
+        static_cast<float>(viewportWidth_) + 128.0f,
+        static_cast<float>(viewportHeight_) + 128.0f,
+    });
+
+    const int minTx = std::max(
+        0, static_cast<int>(std::floor(topLeftWorld.x / Room::kTileSize)));
+    const int maxTx = std::min(
+        room.width() - 1,
+        static_cast<int>(std::ceil(bottomRightWorld.x / Room::kTileSize)));
+    const int minTy = std::max(
+        0, static_cast<int>(std::floor(topLeftWorld.y / Room::kTileSize)));
+    const int maxTy = std::min(
+        room.height() - 1,
+        static_cast<int>(std::ceil(bottomRightWorld.y / Room::kTileSize)));
+
+    // Pass 1: Floor, open thresholds, AO shadows, corpses, notes, and ground items
+    renderFloorPass(room, assets, minTx, maxTx, minTy, maxTy);
     renderCorpsesItemsAndNotesPass(room, assets);
 
-    // Pass 2: Painter's Algorithm (Y-sorted 2.5D walls, Safe Room props, enemies, player)
+    // Pass 2: Painter's Algorithm (Y-sorted visible 2.5D walls, closed doors, props, enemies, player)
     renderQueue_.clear();
-    renderQueue_.reserve(static_cast<std::size_t>(
-        room.width() * room.height() +
-        static_cast<int>(room.enemies().size() + room.interactiveObjects().size()) + 1));
 
-    for (int ty = 0; ty < room.height(); ++ty) {
-        for (int tx = 0; tx < room.width(); ++tx) {
-            if (room.tileAt(tx, ty) == TileType::Wall) {
+    for (int ty = minTy; ty <= maxTy; ++ty) {
+        for (int tx = minTx; tx <= maxTx; ++tx) {
+            const TileType t = room.tileAt(tx, ty);
+            if (t == TileType::Wall) {
                 renderQueue_.push_back(RenderItem{
                     static_cast<float>(ty + 1) * Room::kTileSize,
                     RenderKind::Wall,
@@ -1319,7 +1331,21 @@ void Renderer25D::renderScene(const Room& room,
                     ty,
                     nullptr,
                     nullptr,
+                    nullptr,
                 });
+            } else if (t == TileType::Door) {
+                if (const WorldDoor* door = room.findDoorAtTile(tx, ty);
+                    door != nullptr && !door->open) {
+                    renderQueue_.push_back(RenderItem{
+                        static_cast<float>(ty + 1) * Room::kTileSize,
+                        RenderKind::ClosedDoor,
+                        tx,
+                        ty,
+                        nullptr,
+                        nullptr,
+                        door,
+                    });
+                }
             }
         }
     }
@@ -1332,6 +1358,7 @@ void Renderer25D::renderScene(const Room& room,
             prop.tileY,
             nullptr,
             &prop,
+            nullptr,
         });
     }
 
@@ -1344,6 +1371,7 @@ void Renderer25D::renderScene(const Room& room,
                 0,
                 enemyPtr.get(),
                 nullptr,
+                nullptr,
             });
         }
     }
@@ -1353,6 +1381,7 @@ void Renderer25D::renderScene(const Room& room,
         RenderKind::Player,
         0,
         0,
+        nullptr,
         nullptr,
         nullptr,
     });
@@ -1367,6 +1396,11 @@ void Renderer25D::renderScene(const Room& room,
         switch (item.kind) {
             case RenderKind::Wall:
                 renderWallBlock(room, assets, item.tileX, item.tileY);
+                break;
+            case RenderKind::ClosedDoor:
+                if (item.door != nullptr) {
+                    renderClosedDoorBlock(*item.door, assets);
+                }
                 break;
             case RenderKind::InteractiveProp:
                 if (item.prop != nullptr) {
@@ -1386,30 +1420,16 @@ void Renderer25D::renderScene(const Room& room,
 
     renderCombatWorldVfx(overlay);
 
-    // Pass 3: Darkness mask (SDL_BLENDMODE_MOD) + flashlight + Safe Room & muzzle lights
+    // Pass 3: 100% Pitch-Black Darkness Mask + Raycasted Flashlight Cone
     renderLightingPass(room, player, assets, overlay, viewportWidth_, viewportHeight_);
 
-    // Pass 4: Post-lighting acoustic rings, Sixth Sense crimson pulses, HUD, reticle
+    // Pass 4: Acoustic gunshot waves + Sixth Sense pulses ON TOP of darkness (no HUD bars!)
     renderNoiseRingsPass(overlay);
-    renderSixthSensePass(player, overlay);
-    renderHudPass(player, assets, overlay);
+    renderSixthSensePass(overlay);
+    renderPostEffectsPass(player, overlay);
 
     if (!overlay.hideReticle) {
         renderReticle(mouseScreenPos);
-    }
-
-    if (overlay.transitionFadeAlpha > 0.001f) {
-        const std::uint8_t alphaByte = static_cast<std::uint8_t>(
-            std::clamp(overlay.transitionFadeAlpha * 255.0f, 0.0f, 255.0f));
-        const SDL_FRect fullScreen{
-            0.0f,
-            0.0f,
-            static_cast<float>(viewportWidth_),
-            static_cast<float>(viewportHeight_),
-        };
-        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
-        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, alphaByte);
-        SDL_RenderFillRect(renderer_, &fullScreen);
     }
 }
 

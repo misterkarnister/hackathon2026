@@ -61,7 +61,7 @@ bool AssetManager::loadAll() {
         const char* relativePath;
     };
 
-    constexpr std::array<TextureEntry, 17> kExpectedTextures{{
+    constexpr std::array<TextureEntry, 18> kExpectedTextures{{
         {"placeholder", "textures/placeholder.png"},
         {"tile_floor", "textures/tile_floor.png"},
         {"tile_wall_top", "textures/tile_wall_top.png"},
@@ -78,6 +78,7 @@ bool AssetManager::loadAll() {
         {"item_key", "textures/item_key.png"},
         {"obj_chest", "textures/obj_chest.png"},
         {"obj_hex_altar", "textures/obj_hex_altar.png"},
+        {"obj_keypad", "textures/obj_keypad.png"},
         {"item_note", "textures/item_note.png"},
     }};
 
