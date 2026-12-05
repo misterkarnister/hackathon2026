@@ -1,0 +1,69 @@
+#pragma once
+
+#include "Inventory.hpp"
+#include "Types.hpp"
+
+namespace hackathon {
+
+class HexSystem;
+class Room;
+
+class Player {
+public:
+    static constexpr float kColliderWidth = 28.0f;
+    static constexpr float kColliderHeight = 18.0f;
+    static constexpr float kVisualWidth = 30.0f;
+    static constexpr float kVisualHeight = 48.0f;
+    static constexpr float kFlashlightHeightOffset = 24.0f;
+
+    Player() = default;
+
+    void reset();
+    void setPosition(Vec2 feetWorldPos);
+    void handleInput(const bool* keyboardState);
+    void updateAim(Vec2 mouseWorldPos);
+    void update(float deltaSeconds, const Room& room);
+
+    void recalculateHexEffects(const HexSystem& hexSystem);
+    [[nodiscard]] bool shouldConsumeMeleeDurability();
+
+    float heal(float amount);
+    void takeDamage(float amount, Vec2 knockbackVelocity, const Room& room);
+
+    [[nodiscard]] bool isAlive() const { return senses_.health > 0.0f; }
+    [[nodiscard]] bool canAttack() const { return isAlive() && attackCooldownTimer_ <= 0.0f; }
+    void startAttackCooldown(float cooldownSeconds) { attackCooldownTimer_ = cooldownSeconds; }
+    [[nodiscard]] float hurtFlashRatio() const;
+
+    [[nodiscard]] Vec2 position() const { return position_; }
+    [[nodiscard]] Vec2 flashlightOriginWorld() const;
+    [[nodiscard]] Vec2 aimDirection() const;
+    [[nodiscard]] float aimAngleRadians() const { return aimAngleRadians_; }
+    [[nodiscard]] float aimAngleDegrees() const;
+    [[nodiscard]] AABB collider() const;
+
+    [[nodiscard]] const PlayerSenses& senses() const { return senses_; }
+    [[nodiscard]] PlayerSenses& senses() { return senses_; }
+    [[nodiscard]] const PlayerHexBonuses& hexBonuses() const { return hexBonuses_; }
+
+    [[nodiscard]] const Inventory& inventory() const { return inventory_; }
+    [[nodiscard]] Inventory& inventory() { return inventory_; }
+
+private:
+    [[nodiscard]] static AABB colliderAt(Vec2 feetPos);
+    void applyStepWithSliding(Vec2 step, const Room& room);
+
+    Vec2 position_{160.0f, 160.0f};
+    Vec2 moveDirection_{0.0f, 0.0f};
+    Vec2 knockbackVelocity_{0.0f, 0.0f};
+    float aimAngleRadians_ = 0.0f;
+    float attackCooldownTimer_ = 0.0f;
+    float hurtFlashTimer_ = 0.0f;
+    bool meleeWearToggle_ = false;
+
+    PlayerSenses senses_{};
+    PlayerHexBonuses hexBonuses_{};
+    Inventory inventory_{};
+};
+
+} // namespace hackathon

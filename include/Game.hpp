@@ -1,12 +1,25 @@
 #pragma once
 
 #include "AssetManager.hpp"
+#include "HexSystem.hpp"
+#include "Notebook.hpp"
+#include "Player.hpp"
+#include "Renderer25D.hpp"
+#include "Room.hpp"
 #include "SdlContext.hpp"
 #include "Timer.hpp"
+#include "Types.hpp"
+#include "UiSystem.hpp"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace hackathon {
 
@@ -23,17 +36,53 @@ public:
     void shutdown();
 
 private:
+    bool loadWorldMap();
+    void restartRun();
+
     void pollEvents();
     void handleEvent(const SDL_Event& event);
+    void updateMousePosition();
     void update(double deltaSeconds);
+    void updateVfx(float dt);
+    void updateSixthSense(float dt);
+    void updateWorldPrompt();
     void render();
+
+    void handleInteractKey();
+    void performPrimaryAttack();
+    void performMeleeAttack(const ItemInstance& weapon);
+    void performPistolAttack(const ItemInstance& weapon);
 
     SdlContext sdl_;
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     AssetManager assets_;
+    Renderer25D renderer25d_;
     Timer timer_;
+
+    Room worldMap_;
+    Player player_;
+    HexSystem hexSystem_;
+    Notebook notebook_;
+    UiSystem ui_;
+
+    std::size_t lastSelectedSlot_ = 0;
+
+    std::vector<MeleeSlashVfx> meleeSlashes_;
+    std::vector<BulletTracerVfx> bulletTracers_;
+    std::vector<NoiseRingVfx> noiseRings_;
+    std::vector<SixthSensePulseVfx> sixthSensePulses_;
+
+    std::optional<WorldPrompt> activeWorldPrompt_;
+    std::string transientPromptText_;
+    Vec2 transientPromptPos_{};
+    float transientPromptTimer_ = 0.0f;
+
+    float sixthSenseTimer_ = 0.75f;
+    std::uint32_t rngState_ = 0x9E3779B9u;
+
+    Vec2 mouseRenderPos_{640.0f, 360.0f};
     bool running_ = false;
 };
 
-}
+} // namespace hackathon

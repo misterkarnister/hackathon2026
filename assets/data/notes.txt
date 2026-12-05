@@ -1,0 +1,44 @@
+# Collectible Lore & Puzzle Notes - "Wszystko ma swoja cene"
+
+note_begin note_01
+title Notatka z Celi #09
+Obudziles sie bez broni, a korytarze osrodka tonac w absolutnej ciemnosci po awarii zasilania.
+
+Wschodnia sluza prowadzaca na Oddzial Obserwacyjny jest zamknieta na klucz. Klucz oraz bron sluzbowa znajduja sie w Zbrojowni Ochrony na poludniu Holu Przyjec.
+
+Zbrojownie chroni czterocyfrowy zamek szyfrowy. Ze wzgledu na procedury bezpieczenstwa dwie pierwsze cyfry kodu zapisal Stroz w swoim Azylu na polnocy, a dwie ostatnie trafily do pokoju Archiwum.
+note_end
+
+note_begin note_02
+title Dziennik Stroza (Azyl #1)
+Jesli to czytasz, schroniles sie w moim pokoju dyzurnym. Korzystaj ze Skrzyni Depozytowej, bo w kieszeniach uniesiesz najwyzej szesc przedmiotow.
+
+Pierwsza czesc kodu do Zbrojowni Ochrony to:  4 7 _ _
+
+Druga polowe ma szef zmiany w Archiwum (wschodnia wneka Holu Przyjec). Dopoki nie zdobedziesz broni ze Zbrojowni, pod zadnym pozorem nie otwieraj wschodniej sluzy!
+note_end
+
+note_begin note_03
+title Raport Szefa Ochrony (Archiwum)
+Zmienilismy szyfr do Zbrojowni po nocnym incydencie na oddziale.
+
+Dwie ostatnie cyfry nowego kodu to:  _ _ 2 9
+
+Polacz je z poczatkiem kodu z dyzurki Stroza na polnocy i wpisz na terminalu przy poludniowych drzwiach, aby pobrac ekwipunek i Klucz do Oddzialu.
+note_end
+
+note_begin note_04
+title Protokol Oddzialu Obserwacyjnego
+Poza snopem latarki nie zobaczysz tu absolutnie nic - zaufaj swojemu Szostemu Zmyslowi. W ciszy wyczujesz ruch istot ukrytych w mroku jako czerwone pulsujace okregi.
+
+Uwazaj z pistoletem 9mm: jeden wystrzal niesie sie echem przez caly oddzial.
+
+Awaryjny kod do poludniowej sluzy Prosektorium:  8 1 0 5
+note_end
+
+note_begin note_05
+title Zapiski Rytualne Prosektorium
+Oltarze rozstawione w glebi kompleksu przyjmuja tylko jedna przysiege kazdy - po wypiciu z czaszy ogien w kamieniu gasnie na zawsze.
+
+Wszystko ma swoja cene: sila odbiera wzrok, pewna reka ciazy w nogach, a przenikliwosc umyslu rodzi falszywe widma w ciemnosci.
+note_end

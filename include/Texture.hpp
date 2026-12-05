@@ -24,8 +24,14 @@ public:
     [[nodiscard]] float width() const { return width_; }
     [[nodiscard]] float height() const { return height_; }
 
+    bool setBlendMode(SDL_BlendMode blendMode) const;
     bool render(SDL_Renderer* renderer, const SDL_FRect& destination) const;
     bool render(SDL_Renderer* renderer, float x, float y) const;
+    bool renderRotated(SDL_Renderer* renderer,
+                       const SDL_FRect& destination,
+                       double angleDegrees,
+                       const SDL_FPoint* center = nullptr,
+                       SDL_FlipMode flip = SDL_FLIP_NONE) const;
 
 private:
     SDL_Texture* texture_ = nullptr;
@@ -33,4 +39,4 @@ private:
     float height_ = 0.0f;
 };
 
-}
+} // namespace hackathon

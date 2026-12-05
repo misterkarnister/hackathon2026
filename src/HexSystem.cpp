@@ -1,0 +1,188 @@
+#include "HexSystem.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+namespace hackathon {
+
+namespace {
+
+std::string trim(const std::string& input) {
+    const auto first = input.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = input.find_last_not_of(" \t\r\n");
+    return input.substr(first, last - first + 1);
+}
+
+} // namespace
+
+bool HexSystem::loadCatalog(const std::filesystem::path& filePath) {
+    std::ifstream file(filePath);
+    if (!file.is_open()) {
+        buildFallbackCatalog();
+        return false;
+    }
+
+    catalog_.clear();
+    HexDeal current{};
+    bool inBlock = false;
+
+    std::string rawLine;
+    while (std::getline(file, rawLine)) {
+        const std::string line = trim(rawLine);
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+
+        std::istringstream iss(line);
+        std::string key;
+        iss >> key;
+
+        if (key == "hex_begin") {
+            current = HexDeal{};
+            iss >> current.id;
+            inBlock = !current.id.empty();
+            continue;
+        }
+
+        if (key == "hex_end") {
+            if (inBlock && !current.id.empty()) {
+                catalog_.push_back(std::move(current));
+            }
+            inBlock = false;
+            continue;
+        }
+
+        if (!inBlock) {
+            continue;
+        }
+
+        if (key == "name") {
+            std::string rest;
+            std::getline(iss, rest);
+            current.name = trim(rest);
+        } else if (key == "price") {
+            std::string rest;
+            std::getline(iss, rest);
+            current.priceDescription = trim(rest);
+        } else if (key == "boon") {
+            std::string rest;
+            std::getline(iss, rest);
+            current.boonDescription = trim(rest);
+        } else if (key == "vision_mult") {
+            iss >> current.visionMultiplier;
+        } else if (key == "speed_mult") {
+            iss >> current.moveSpeedMultiplier;
+        } else if (key == "max_hp_delta") {
+            iss >> current.maxHealthDelta;
+        } else if (key == "sixth_sense_mult") {
+            iss >> current.sixthSenseMultiplier;
+        } else if (key == "hallucinations") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.causesHallucinations = (flag != 0);
+            }
+        } else if (key == "disable_sixth_sense") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.disablesSixthSense = (flag != 0);
+            }
+        } else if (key == "melee_dmg_mult") {
+            iss >> current.meleeDamageMultiplier;
+        } else if (key == "melee_reinforced") {
+            int flag = 0;
+            if (iss >> flag) {
+                current.meleeReinforced = (flag != 0);
+            }
+        } else if (key == "pistol_dmg_mult") {
+            iss >> current.pistolDamageMultiplier;
+        } else if (key == "pistol_noise_mult") {
+            iss >> current.pistolNoiseMultiplier;
+        } else if (key == "heal_on_kill") {
+            iss >> current.healOnKill;
+        }
+    }
+
+    if (catalog_.empty()) {
+        buildFallbackCatalog();
+        return false;
+    }
+
+    return true;
+}
+
+void HexSystem::buildFallbackCatalog() {
+    catalog_.clear();
+
+    HexDeal fury;
+    fury.id = "slepa_furia";
+    fury.name = "Pakt Slepej Furii";
+    fury.priceDescription = "WIDZENIE -38% (krotszy zasieg latarki)";
+    fury.boonDescription = "Bron biala +80% obrazen i 2x mniejsze zuzycie";
+    fury.visionMultiplier = 0.62f;
+    fury.meleeDamageMultiplier = 1.80f;
+    fury.meleeReinforced = true;
+    catalog_.push_back(fury);
+
+    HexDeal leadFeet;
+    leadFeet.id = "olowiane_nogi";
+    leadFeet.name = "Pakt Olowianych Nog";
+    leadFeet.priceDescription = "PREDKOSC -28% (wolniejszy chod)";
+    leadFeet.boonDescription = "Pistolet +65% obrazen i -40% halasu strzalu";
+    leadFeet.moveSpeedMultiplier = 0.72f;
+    leadFeet.pistolDamageMultiplier = 1.65f;
+    leadFeet.pistolNoiseMultiplier = 0.60f;
+    catalog_.push_back(leadFeet);
+
+    HexDeal glassBlood;
+    glassBlood.id = "krwawe_szklo";
+    glassBlood.name = "Pakt Krwawego Szkla";
+    glassBlood.priceDescription = "ZDROWIE -35 Max HP (kruche cialo)";
+    glassBlood.boonDescription = "Widzenie +40% zasiegu oraz Predkosc +24%";
+    glassBlood.maxHealthDelta = -35.0f;
+    glassBlood.visionMultiplier = 1.40f;
+    glassBlood.moveSpeedMultiplier = 1.24f;
+    catalog_.push_back(glassBlood);
+
+    HexDeal splitMind;
+    splitMind.id = "rozdwojona_jazn";
+    splitMind.name = "Pakt Rozdwojonej Jazni";
+    splitMind.priceDescription = "SZOSTY ZMYSL: falszywe czerwone pulsy za scianami";
+    splitMind.boonDescription = "Szosty Zmysl +65% zasiegu i +14 HP za zabojstwo";
+    splitMind.sixthSenseMultiplier = 1.65f;
+    splitMind.causesHallucinations = true;
+    splitMind.healOnKill = 14.0f;
+    catalog_.push_back(splitMind);
+}
+
+void HexSystem::resetActiveHexes() {
+    activeHexIds_.clear();
+}
+
+bool HexSystem::isHexActive(const std::string& hexId) const {
+    return std::find(activeHexIds_.begin(), activeHexIds_.end(), hexId) !=
+           activeHexIds_.end();
+}
+
+bool HexSystem::activateHex(const std::string& hexId) {
+    if (isHexActive(hexId) || findDeal(hexId) == nullptr) {
+        return false;
+    }
+    activeHexIds_.push_back(hexId);
+    return true;
+}
+
+const HexDeal* HexSystem::findDeal(const std::string& hexId) const {
+    for (const auto& deal : catalog_) {
+        if (deal.id == hexId) {
+            return &deal;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace hackathon
