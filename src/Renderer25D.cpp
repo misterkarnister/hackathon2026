@@ -1102,7 +1102,7 @@ void Renderer25D::renderLightingPass(const Room& room,
 
     // Subtle deep shadow ambient (~12-16 / 255) instead of pure RGB(0,0,0)
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 13, 15, 22, 255);
+    SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
 
     // Soft ~104px circular gradient around the player + warm inner core so player texture & nearby walls are always clearly visible
