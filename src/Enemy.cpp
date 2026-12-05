@@ -11,6 +11,9 @@ namespace hackathon {
 namespace {
 constexpr float kHitFlashDuration = 0.14f;
 constexpr float kKnockbackDamping = 10.0f;
+constexpr float kWalkFrameDuration = 0.13f;
+constexpr float kAttackAnimationDuration = 0.46f;
+constexpr float kDeathAnimationDuration = 0.72f;
 } // namespace
 
 Enemy::Enemy(Vec2 spawnWorldPos)
@@ -59,6 +62,9 @@ void Enemy::takeDamage(float amount, Vec2 knockbackVelocity, const Room& room) {
     if (health_ <= 0.0f) {
         state_ = EnemyState::Dead;
         knockbackVelocity_ = {0.0f, 0.0f};
+        attackAnimTimer_ = 0.0f;
+        deathAnimTimer_ = kDeathAnimationDuration;
+        animationFrame_ = 0;
         return;
     }
 
@@ -76,6 +82,78 @@ void Enemy::takeDamage(float amount, Vec2 knockbackVelocity, const Room& room) {
 
 float Enemy::hitFlashRatio() const {
     return std::clamp(hitFlashTimer_ / kHitFlashDuration, 0.0f, 1.0f);
+}
+
+EnemyAnimation Enemy::animation() const {
+    if (!isAlive()) {
+        return EnemyAnimation::Death;
+    }
+    if (attackAnimTimer_ > 0.0f) {
+        return EnemyAnimation::Attack;
+    }
+    return moving_ ? EnemyAnimation::Walk : EnemyAnimation::Idle;
+}
+
+void Enemy::updateDeathAnimation(float deltaSeconds) {
+    if (isAlive()) {
+        return;
+    }
+    updateAnimation(deltaSeconds);
+}
+
+void Enemy::beginAttackAnimation() {
+    attackAnimTimer_ = kAttackAnimationDuration;
+    attackVariant_ = (attackVariant_ + 1) % 3;
+    animationFrame_ = 0;
+}
+
+void Enemy::updateAnimation(float deltaSeconds) {
+    if (!isAlive()) {
+        moving_ = false;
+        movedThisFrame_ = false;
+        if (deathAnimTimer_ > 0.0f) {
+            deathAnimTimer_ = std::max(0.0f, deathAnimTimer_ - deltaSeconds);
+            const float progress = 1.0f - deathAnimTimer_ / kDeathAnimationDuration;
+            animationFrame_ =
+                std::clamp(static_cast<int>(progress * kAnimationFrameCount),
+                           0,
+                           kAnimationFrameCount - 1);
+        }
+        return;
+    }
+
+    if (attackAnimTimer_ > 0.0f) {
+        attackAnimTimer_ = std::max(0.0f, attackAnimTimer_ - deltaSeconds);
+        const float progress = 1.0f - attackAnimTimer_ / kAttackAnimationDuration;
+        animationFrame_ = std::clamp(
+            static_cast<int>(progress * kAnimationFrameCount), 0, kAnimationFrameCount - 1);
+        moving_ = false;
+        movedThisFrame_ = false;
+        return;
+    }
+
+    moving_ = movedThisFrame_;
+    if (moving_) {
+        walkAnimTimer_ += deltaSeconds;
+        while (walkAnimTimer_ >= kWalkFrameDuration) {
+            walkAnimTimer_ -= kWalkFrameDuration;
+            walkFrame_ = (walkFrame_ + 1) % kAnimationFrameCount;
+        }
+        animationFrame_ = walkFrame_;
+    } else {
+        walkFrame_ = 0;
+        walkAnimTimer_ = 0.0f;
+        animationFrame_ = 0;
+    }
+
+    movedThisFrame_ = false;
+}
+
+EnemyFacing Enemy::facingFromDirection(Vec2 direction) {
+    if (std::abs(direction.x) > std::abs(direction.y)) {
+        return direction.x < 0.0f ? EnemyFacing::Left : EnemyFacing::Right;
+    }
+    return direction.y < 0.0f ? EnemyFacing::Up : EnemyFacing::Down;
 }
 
 AABB Enemy::collider() const {
@@ -103,6 +181,8 @@ AABB Enemy::colliderAt(Vec2 feetPos) {
 }
 
 void Enemy::moveWithCollisions(Vec2 step, const Room& room) {
+    const Vec2 startPosition = position_;
+
     if (std::abs(step.x) > 0.0f) {
         const Vec2 candidateX{position_.x + step.x, position_.y};
         if (!room.collidesWithWalls(colliderAt(candidateX), true)) {
@@ -115,6 +195,12 @@ void Enemy::moveWithCollisions(Vec2 step, const Room& room) {
         if (!room.collidesWithWalls(colliderAt(candidateY), true)) {
             position_.y = candidateY.y;
         }
+    }
+
+    const Vec2 applied = position_ - startPosition;
+    if (applied.lengthSquared() > 0.0001f) {
+        facing_ = facingFromDirection(applied);
+        movedThisFrame_ = true;
     }
 }
 
@@ -152,14 +238,17 @@ CommonEnemy::CommonEnemy(Vec2 spawnWorldPos)
 
 void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
     if (!isAlive()) {
+        updateDeathAnimation(deltaSeconds);
         return;
     }
 
+    movedThisFrame_ = false;
     updateTimersAndKnockback(deltaSeconds, room);
     idlePhase_ += deltaSeconds * 1.8f;
 
     if (!player.isAlive() || room.isSafeZoneAt(player.position())) {
         state_ = EnemyState::Idle;
+        updateAnimation(deltaSeconds);
         return;
     }
 
@@ -194,9 +283,12 @@ void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
     if (distToPlayer <= attackRange_) {
         if (attackTimer_ <= 0.0f) {
             const Vec2 pushDir = toPlayer.normalized();
+            facing_ = facingFromDirection(toPlayer);
+            beginAttackAnimation();
             player.takeDamage(attackDamage_, pushDir * 180.0f, room);
             attackTimer_ = attackCooldown_;
         }
+        updateAnimation(deltaSeconds);
         return;
     }
 
@@ -225,6 +317,8 @@ void CommonEnemy::update(float deltaSeconds, Player& player, const Room& room) {
             moveWithCollisions(toPatrol.normalized() * (28.0f * deltaSeconds), room);
         }
     }
+
+    updateAnimation(deltaSeconds);
 }
 
 BossEnemy::BossEnemy(Vec2 spawnWorldPos)
@@ -257,14 +351,17 @@ void BossEnemy::onAlarmTriggered(Vec2 lureWorldPos) {
 
 void BossEnemy::update(float deltaSeconds, Player& player, const Room& room) {
     if (!isAlive()) {
+        updateDeathAnimation(deltaSeconds);
         return;
     }
 
+    movedThisFrame_ = false;
     updateTimersAndKnockback(deltaSeconds, room);
     idlePhase_ += deltaSeconds * 1.4f;
 
     if (!player.isAlive() || room.isSafeZoneAt(player.position())) {
         state_ = EnemyState::Idle;
+        updateAnimation(deltaSeconds);
         return;
     }
 
@@ -301,9 +398,12 @@ void BossEnemy::update(float deltaSeconds, Player& player, const Room& room) {
     if (distToPlayer <= attackRange_) {
         if (attackTimer_ <= 0.0f) {
             const Vec2 pushDir = toPlayer.normalized();
+            facing_ = facingFromDirection(toPlayer);
+            beginAttackAnimation();
             player.takeDamage(attackDamage_, pushDir * 230.0f, room);
             attackTimer_ = attackCooldown_;
         }
+        updateAnimation(deltaSeconds);
         return;
     }
 
@@ -328,6 +428,8 @@ void BossEnemy::update(float deltaSeconds, Player& player, const Room& room) {
             moveWithCollisions(toPatrol.normalized() * (24.0f * deltaSeconds), room);
         }
     }
+
+    updateAnimation(deltaSeconds);
 }
 
 } // namespace hackathon

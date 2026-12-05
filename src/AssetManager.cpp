@@ -85,12 +85,19 @@ bool AssetManager::loadAll() {
          {"textures/Klatki_Bohater/przod_1.png", "textures/player_idle.png"}},
         {"enemy_common",
          {"textures/enemy_common.png",
+          "textures/slimak_4kierunki_64x64_paczka/slimak_baza_64x64.png",
           "textures/slimak_mutant_incomplete/slimak_baza_64x64.png"}},
         {"enemy_dead",
          {"textures/enemy_dead.png",
+          "textures/slimak_4kierunki_64x64_paczka/smierc_4.png",
           "textures/slimak_mutant_incomplete/smierc_4.png"}},
         {"enemy_boss",
-         {"textures/enemy_boss.png", "textures/Boss_Incomplete/kakapotwor.png"}},
+         {"textures/enemy_boss.png",
+          "textures/boss_kakapotwor_96x96_komplet/boss_baza_96x96.png",
+          "textures/Boss_Incomplete/kakapotwor.png"}},
+        {"enemy_boss_dead",
+         {"textures/enemy_boss_dead.png",
+          "textures/boss_kakapotwor_96x96_komplet/smierc_4.png"}},
         {"item_melee",
          {"textures/item_melee.png",
           "textures/bron_test.png",
@@ -188,6 +195,85 @@ bool AssetManager::loadAll() {
                 path, sizeof(path), "textures/spoczynek/%s_%s.png", set.filePrefix, dir);
             loadOptionalTexture(key, path);
         }
+    }
+
+    // Enemy animation frames. The common enemy (slimak) has directional walk and
+    // attack cycles, while the boss uses one walk cycle and three attack variants.
+    constexpr int kEnemyFrameCount = 4;
+    for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
+        for (int frame = 1; frame <= kEnemyFrameCount; ++frame) {
+            char key[64]{};
+            char path[160]{};
+
+            std::snprintf(key,
+                          sizeof(key),
+                          "enemy_common_walk_%s_%d",
+                          kDirectionKeys[dir],
+                          frame);
+            std::snprintf(path,
+                          sizeof(path),
+                          "textures/slimak_4kierunki_64x64_paczka/%s_%d.png",
+                          kDirectionFiles[dir],
+                          frame);
+            loadOptionalTexture(key, path);
+
+            std::snprintf(key,
+                          sizeof(key),
+                          "enemy_common_attack_%s_%d",
+                          kDirectionKeys[dir],
+                          frame);
+            std::snprintf(path,
+                          sizeof(path),
+                          "textures/slimak_4kierunki_64x64_paczka/atak_%s_%d.png",
+                          kDirectionFiles[dir],
+                          frame);
+            loadOptionalTexture(key, path);
+
+            std::snprintf(key,
+                          sizeof(key),
+                          "enemy_boss_walk_%s_%d",
+                          kDirectionKeys[dir],
+                          frame);
+            std::snprintf(path,
+                          sizeof(path),
+                          "textures/boss_kakapotwor_96x96_komplet/%s_%d.png",
+                          kDirectionFiles[dir],
+                          frame);
+            loadOptionalTexture(key, path);
+
+            for (int variant = 1; variant <= 3; ++variant) {
+                std::snprintf(key,
+                              sizeof(key),
+                              "enemy_boss_attack%d_%d",
+                              variant,
+                              frame);
+                std::snprintf(path,
+                              sizeof(path),
+                              "textures/boss_kakapotwor_96x96_komplet/atak%d_%d.png",
+                              variant,
+                              frame);
+                loadOptionalTexture(key, path);
+            }
+        }
+    }
+
+    for (int frame = 1; frame <= kEnemyFrameCount; ++frame) {
+        char key[64]{};
+        char path[160]{};
+
+        std::snprintf(key, sizeof(key), "enemy_common_death_%d", frame);
+        std::snprintf(path,
+                      sizeof(path),
+                      "textures/slimak_4kierunki_64x64_paczka/smierc_%d.png",
+                      frame);
+        loadOptionalTexture(key, path);
+
+        std::snprintf(key, sizeof(key), "enemy_boss_death_%d", frame);
+        std::snprintf(path,
+                      sizeof(path),
+                      "textures/boss_kakapotwor_96x96_komplet/smierc_%d.png",
+                      frame);
+        loadOptionalTexture(key, path);
     }
 
     if (const Texture* cone = getTexture("light_cone"); cone != nullptr) {

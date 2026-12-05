@@ -735,7 +735,11 @@ void Game::update(double deltaSeconds) {
     const float healthBeforeEnemies = player_.senses().health;
     constexpr float kEnemyActiveRadiusSq = 1350.0f * 1350.0f;
     for (auto& enemyPtr : worldMap_.enemies()) {
-        if (enemyPtr == nullptr || !enemyPtr->isAlive()) {
+        if (enemyPtr == nullptr) {
+            continue;
+        }
+        if (!enemyPtr->isAlive()) {
+            enemyPtr->updateDeathAnimation(dt);
             continue;
         }
         if ((enemyPtr->position() - player_.position()).lengthSquared() <=

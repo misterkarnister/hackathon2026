@@ -20,6 +20,20 @@ constexpr float kCameraFollowSpeed = 8.5f;
 constexpr float kCameraMaxLookAhead = 46.0f;
 constexpr float kPlayerAuraRadius = 104.0f;
 constexpr float kPlayerCoreGlowRadius = 52.0f;
+
+const char* enemyFacingKey(EnemyFacing facing) {
+    switch (facing) {
+        case EnemyFacing::Up:
+            return "back";
+        case EnemyFacing::Left:
+            return "left";
+        case EnemyFacing::Right:
+            return "right";
+        case EnemyFacing::Down:
+        default:
+            return "front";
+    }
+}
 } // namespace
 
 Renderer25D::~Renderer25D() {
@@ -858,7 +872,7 @@ void Renderer25D::renderFloorDecals(const Room& room,
 void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
                                                  const AssetManager& assets) {
     for (const auto& enemyPtr : room.enemies()) {
-        if (enemyPtr == nullptr || enemyPtr->isAlive()) {
+        if (enemyPtr == nullptr || enemyPtr->isAlive() || enemyPtr->isDying()) {
             continue;
         }
 
@@ -879,7 +893,10 @@ void Renderer25D::renderCorpsesItemsAndNotesPass(const Room& room,
             36.0f,
             18.0f,
         };
-        drawTextureOrRect(assets, "enemy_dead", corpseRect, ColorRGBA{58, 42, 46, 255});
+        drawTextureOrRect(assets,
+                          enemyPtr->isBoss() ? "enemy_boss_dead" : "enemy_dead",
+                          corpseRect,
+                          ColorRGBA{58, 42, 46, 255});
     }
 
     for (const auto& note : room.groundNotes()) {
@@ -1403,9 +1420,57 @@ void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
         visH,
     };
 
+    const int frame =
+        std::clamp(enemy.animationFrame(), 0, Enemy::kAnimationFrameCount - 1) + 1;
+    const char* directionKey = enemyFacingKey(enemy.facing());
+    char spriteKey[64]{};
+    switch (enemy.animation()) {
+        case EnemyAnimation::Walk:
+            if (enemy.isBoss()) {
+                std::snprintf(
+                    spriteKey, sizeof(spriteKey), "enemy_boss_walk_%s_%d", directionKey, frame);
+            } else {
+                std::snprintf(spriteKey,
+                              sizeof(spriteKey),
+                              "enemy_common_walk_%s_%d",
+                              directionKey,
+                              frame);
+            }
+            break;
+        case EnemyAnimation::Attack:
+            if (enemy.isBoss()) {
+                std::snprintf(spriteKey,
+                              sizeof(spriteKey),
+                              "enemy_boss_attack%d_%d",
+                              enemy.attackVariant() + 1,
+                              frame);
+            } else {
+                std::snprintf(spriteKey,
+                              sizeof(spriteKey),
+                              "enemy_common_attack_%s_%d",
+                              directionKey,
+                              frame);
+            }
+            break;
+        case EnemyAnimation::Death:
+            if (enemy.isBoss()) {
+                std::snprintf(spriteKey, sizeof(spriteKey), "enemy_boss_death_%d", frame);
+            } else {
+                std::snprintf(spriteKey, sizeof(spriteKey), "enemy_common_death_%d", frame);
+            }
+            break;
+        case EnemyAnimation::Idle:
+        default:
+            std::snprintf(spriteKey, sizeof(spriteKey), "%s", enemy.textureKey());
+            break;
+    }
+
     const bool flash = enemy.hitFlashRatio() > 0.15f;
-    if (const Texture* tex = assets.getTexture(enemy.textureKey());
-        tex != nullptr && tex->valid()) {
+    const Texture* tex = assets.getTexture(spriteKey);
+    if (tex == nullptr || !tex->valid()) {
+        tex = assets.getTexture(enemy.textureKey());
+    }
+    if (tex != nullptr && tex->valid()) {
         if (flash) {
             tex->setColorMod(255, 125, 125);
         }
@@ -1463,7 +1528,7 @@ void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
         SDL_RenderFillRect(renderer_, &rightEye);
     }
 
-    if (boss && enemy.health() < enemy.maxHealth() - 0.1f) {
+    if (boss && enemy.isAlive() && enemy.health() < enemy.maxHealth() - 0.1f) {
         const float ratio = std::clamp(enemy.health() / std::max(1.0f, enemy.maxHealth()), 0.0f, 1.0f);
         const float barW = 46.0f;
         const SDL_FRect barBg{feetScreen.x - barW * 0.5f, feetScreen.y - visH - 10.0f, barW, 6.0f};
@@ -2218,7 +2283,7 @@ void Renderer25D::renderScene(const Room& room,
     }
 
     for (const auto& enemyPtr : room.enemies()) {
-        if (enemyPtr != nullptr && enemyPtr->isAlive()) {
+        if (enemyPtr != nullptr && (enemyPtr->isAlive() || enemyPtr->isDying())) {
             renderQueue_.push_back(RenderItem{
                 enemyPtr->position().y,
                 RenderKind::Enemy,

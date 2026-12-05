@@ -16,8 +16,23 @@ enum class EnemyState : std::uint8_t {
     Dead,
 };
 
+enum class EnemyAnimation : std::uint8_t {
+    Idle = 0,
+    Walk,
+    Attack,
+    Death,
+};
+
+enum class EnemyFacing : std::uint8_t {
+    Down = 0,
+    Up,
+    Left,
+    Right,
+};
+
 class Enemy {
 public:
+    static constexpr int kAnimationFrameCount = 4;
     static constexpr float kColliderWidth = 28.0f;
     static constexpr float kColliderHeight = 18.0f;
     static constexpr float kVisualWidth = 34.0f;
@@ -33,6 +48,7 @@ public:
     virtual void alertToNoise(Vec2 noiseOrigin, float noiseRadius);
     virtual void onAlarmTriggered(Vec2 lureWorldPos);
     virtual void takeDamage(float amount, Vec2 knockbackVelocity, const Room& room);
+    void updateDeathAnimation(float deltaSeconds);
 
     [[nodiscard]] virtual const char* textureKey() const = 0;
     [[nodiscard]] virtual bool isBoss() const { return false; }
@@ -40,7 +56,12 @@ public:
     [[nodiscard]] virtual float visualHeight() const { return kVisualHeight; }
 
     [[nodiscard]] bool isAlive() const { return state_ != EnemyState::Dead && health_ > 0.0f; }
+    [[nodiscard]] bool isDying() const { return !isAlive() && deathAnimTimer_ > 0.0f; }
     [[nodiscard]] EnemyState state() const { return state_; }
+    [[nodiscard]] EnemyAnimation animation() const;
+    [[nodiscard]] EnemyFacing facing() const { return facing_; }
+    [[nodiscard]] int animationFrame() const { return animationFrame_; }
+    [[nodiscard]] int attackVariant() const { return attackVariant_; }
     [[nodiscard]] Vec2 position() const { return position_; }
     [[nodiscard]] float health() const { return health_; }
     [[nodiscard]] float maxHealth() const { return maxHealth_; }
@@ -50,8 +71,11 @@ public:
 
 protected:
     [[nodiscard]] static AABB colliderAt(Vec2 feetPos);
+    [[nodiscard]] static EnemyFacing facingFromDirection(Vec2 direction);
     void moveWithCollisions(Vec2 delta, const Room& room);
     void updateTimersAndKnockback(float deltaSeconds, const Room& room);
+    void beginAttackAnimation();
+    void updateAnimation(float deltaSeconds);
 
     Vec2 position_{0.0f, 0.0f};
     Vec2 homePosition_{0.0f, 0.0f};
@@ -74,6 +98,16 @@ protected:
     Vec2 distractionTarget_{0.0f, 0.0f};
     float distractionTimer_ = 0.0f;
     EnemyState state_ = EnemyState::Idle;
+
+    bool moving_ = false;
+    bool movedThisFrame_ = false;
+    EnemyFacing facing_ = EnemyFacing::Down;
+    int walkFrame_ = 0;
+    float walkAnimTimer_ = 0.0f;
+    float attackAnimTimer_ = 0.0f;
+    int attackVariant_ = -1;
+    int animationFrame_ = 0;
+    float deathAnimTimer_ = 0.0f;
 };
 
 class CommonEnemy final : public Enemy {
