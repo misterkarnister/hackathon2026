@@ -62,8 +62,6 @@ struct SceneOverlayState {
 
 class Renderer25D {
 public:
-    static constexpr float kFlashlightHalfAngleRad = 0.68f; // ~39 deg half-cone (wider beam)
-
     Renderer25D() = default;
     ~Renderer25D();
 
@@ -113,6 +111,11 @@ private:
                            const std::string& textureKey,
                            const SDL_FRect& dstRect,
                            ColorRGBA fallbackColor);
+    void drawTextureTintedOrRect(const AssetManager& assets,
+                                 const std::string& textureKey,
+                                 const SDL_FRect& dstRect,
+                                 ColorRGBA tint,
+                                 ColorRGBA fallbackColor);
     void drawItemGraphic(const AssetManager& assets,
                          const ItemInstance& item,
                          const SDL_FRect& dstRect);
@@ -128,8 +131,19 @@ private:
                          int maxTx,
                          int minTy,
                          int maxTy);
+    void renderFloorDecals(const Room& room,
+                           const AssetManager& assets,
+                           int minTx,
+                           int maxTx,
+                           int minTy,
+                           int maxTy);
     void renderCorpsesItemsAndNotesPass(const Room& room, const AssetManager& assets);
     void renderWallBlock(const Room& room, const AssetManager& assets, int tx, int ty);
+    void renderWallFrontDetails(const Room& room,
+                                const AssetManager& assets,
+                                int tx,
+                                int ty,
+                                const SDL_FRect& frontRect);
     void renderClosedDoorBlock(const WorldDoor& door, const AssetManager& assets);
     void renderInteractiveProp(const InteractiveObject& prop, const AssetManager& assets);
     void renderEnemy(const Enemy& enemy, const AssetManager& assets);
@@ -147,6 +161,10 @@ private:
     void renderProceduralRadialGlow(Vec2 center,
                                     float radius,
                                     SDL_FColor innerColor);
+    void renderEllipseShadow(Vec2 center,
+                             float radiusX,
+                             float radiusY,
+                             SDL_FColor innerColor);
     void renderWallClippedFlashlightCone(const Room& room,
                                          const Player& player,
                                          const Texture* optionalConeTex);

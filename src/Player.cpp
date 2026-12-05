@@ -128,6 +128,8 @@ Player::Facing Player::facingFromDirection(Vec2 direction) {
 
 void Player::recalculateHexEffects(const HexSystem& hexSystem) {
     float vision = PlayerSenses::kBaseVisionRange;
+    float visionFovMultiplier = 1.0f;
+    float visionFovKeepHalf = 0.0f;
     float speed = PlayerSenses::kBaseMoveSpeed;
     float maxHp = PlayerSenses::kBaseMaxHealth;
     float sixthRange = PlayerSenses::kBaseSixthSenseRange;
@@ -142,6 +144,10 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
             continue;
         }
         vision *= deal->visionMultiplier;
+        visionFovMultiplier *= deal->visionFovMultiplier;
+        if (deal->visionFovKeepHalf != 0) {
+            visionFovKeepHalf = static_cast<float>(deal->visionFovKeepHalf);
+        }
         speed *= deal->moveSpeedMultiplier;
         maxHp += deal->maxHealthDelta;
         sixthRange *= deal->sixthSenseMultiplier;
@@ -155,7 +161,16 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         bonuses.healOnKill += deal->healOnKill;
     }
 
+    const float baseHalfAngle = PlayerSenses::kBaseVisionHalfAngleRad;
+    const float fovHalfAngle = baseHalfAngle * visionFovMultiplier;
+    const float fovCutOffset = std::max(0.0f, baseHalfAngle - fovHalfAngle);
+    const float fovCenterOffset = visionFovKeepHalf > 0.0f
+                                      ? fovCutOffset
+                                      : (visionFovKeepHalf < 0.0f ? -fovCutOffset : 0.0f);
+
     senses_.visionRange = std::clamp(vision, 120.0f, 900.0f);
+    senses_.visionHalfAngleRad = std::clamp(fovHalfAngle, 0.18f, 0.95f);
+    senses_.visionConeCenterRad = fovCenterOffset;
     senses_.moveSpeed = std::clamp(speed, 85.0f, 420.0f);
     senses_.maxHealth = std::clamp(maxHp, 20.0f, 250.0f);
     senses_.health = std::min(senses_.health, senses_.maxHealth);

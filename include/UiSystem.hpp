@@ -15,6 +15,7 @@
 namespace hackathon {
 
 class AssetManager;
+class AudioManager;
 class HexSystem;
 struct InteractiveObject;
 class Notebook;
@@ -28,6 +29,8 @@ enum class UiMode : std::uint8_t {
     ChestStorage,
     HexAltar,
     KeypadPuzzle,
+    AlarmChoice,
+    EndingScreen,
 };
 
 enum class MenuTab : std::uint8_t {
@@ -55,14 +58,21 @@ public:
     void openChestStorage();
     void openHexAltar(InteractiveObject* altarProp);
     void openKeypadPuzzle(InteractiveObject* keypadProp);
+    void openAlarmChoice(InteractiveObject* alarmProp);
+    void openEndingScreen();
     void closeAll();
+
+    [[nodiscard]] bool consumeRestartRequest();
+    [[nodiscard]] bool consumeQuitRequest();
+    [[nodiscard]] bool consumeAlarmActivatedWave(Vec2& outOrigin);
 
     void handleEvent(const SDL_Event& event,
                      SDL_Renderer* renderer,
                      Player& player,
                      Room& worldMap,
                      HexSystem& hexSystem,
-                     const Notebook& notebook);
+                     const Notebook& notebook,
+                     AudioManager& audio);
 
     void render(SDL_Renderer* renderer,
                 const AssetManager& assets,
@@ -74,7 +84,8 @@ public:
 private:
     bool transferItemToChest(ItemInstance& inOutItem);
     void cycleTab(int direction);
-    void submitKeypadInput(Room& worldMap);
+    void submitKeypadInput(Room& worldMap, AudioManager& audio);
+    void triggerAlarmSelection(Room& worldMap, AudioManager& audio);
 
     void handlePauseMenuClick(Vec2 mousePos,
                               int viewW,
@@ -87,8 +98,19 @@ private:
                              int viewW,
                              int viewH,
                              Player& player,
-                             HexSystem& hexSystem);
-    void handleKeypadClick(Vec2 mousePos, int viewW, int viewH, Room& worldMap);
+                             HexSystem& hexSystem,
+                             AudioManager& audio);
+    void handleKeypadClick(Vec2 mousePos,
+                           int viewW,
+                           int viewH,
+                           Room& worldMap,
+                           AudioManager& audio);
+    void handleAlarmChoiceClick(Vec2 mousePos,
+                                int viewW,
+                                int viewH,
+                                Room& worldMap,
+                                AudioManager& audio);
+    void handleEndingScreenClick(Vec2 mousePos, int viewW, int viewH);
 
     void renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH);
     void renderPauseMenu(SDL_Renderer* renderer,
@@ -126,6 +148,12 @@ private:
                              int viewH,
                              const HexSystem& hexSystem);
     void renderKeypadModal(SDL_Renderer* renderer, int viewW, int viewH);
+    void renderAlarmChoiceModal(SDL_Renderer* renderer, int viewW, int viewH);
+    void renderEndingScreen(SDL_Renderer* renderer,
+                            int viewW,
+                            int viewH,
+                            const Room& worldMap,
+                            const HexSystem& hexSystem);
 
     void drawText(SDL_Renderer* renderer,
                   float x,
@@ -163,7 +191,12 @@ private:
 
     InteractiveObject* activeAltar_ = nullptr;
     InteractiveObject* activeKeypad_ = nullptr;
+    InteractiveObject* activeAlarm_ = nullptr;
     std::string keypadInput_;
+    bool restartRequested_ = false;
+    bool quitRequested_ = false;
+    bool alarmWavePending_ = false;
+    Vec2 alarmWaveOrigin_{};
 
     float uiPulseTime_ = 0.0f;
     std::array<std::optional<ItemInstance>, kChestCapacity> chestSlots_{};

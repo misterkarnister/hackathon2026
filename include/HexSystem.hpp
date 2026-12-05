@@ -14,6 +14,8 @@ struct HexDeal {
 
     // Sense modifiers (4 Senses: Vision, Speed, Health, Sixth Sense)
     float visionMultiplier = 1.0f;
+    float visionFovMultiplier = 1.0f;
+    int visionFovKeepHalf = 0; // -1 = only left half, +1 = only right half, 0 = full cone
     float moveSpeedMultiplier = 1.0f;
     float maxHealthDelta = 0.0f;
     float sixthSenseMultiplier = 1.0f;

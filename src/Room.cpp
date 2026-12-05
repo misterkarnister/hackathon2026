@@ -46,6 +46,8 @@ struct PendingInteractiveSpawn {
     std::string paramA;
     std::string paramB;
     std::string title;
+    int lureTileX = 0;
+    int lureTileY = 0;
 };
 
 struct PendingEnemySpawn {
@@ -53,6 +55,39 @@ struct PendingEnemySpawn {
     int tileY = 0;
     std::string kind;
 };
+
+struct PendingDecalSpawn {
+    DecalKind kind = DecalKind::BloodPool;
+    int tileX = 0;
+    int tileY = 0;
+    float angleDegrees = 0.0f;
+    float scale = 1.0f;
+};
+
+std::optional<DecalKind> parseDecalKind(const std::string& token) {
+    if (token == "blood_pool") {
+        return DecalKind::BloodPool;
+    }
+    if (token == "blood_drag") {
+        return DecalKind::BloodDrag;
+    }
+    if (token == "stroller") {
+        return DecalKind::OverturnedStroller;
+    }
+    if (token == "teddy") {
+        return DecalKind::CreepyTeddy;
+    }
+    if (token == "papers") {
+        return DecalKind::ScatteredPapers;
+    }
+    if (token == "glass") {
+        return DecalKind::BrokenGlass;
+    }
+    if (token == "wall_blood") {
+        return DecalKind::WallBlood;
+    }
+    return std::nullopt;
+}
 
 } // namespace
 
@@ -72,17 +107,20 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
     doors_.clear();
     groundItems_.clear();
     groundNotes_.clear();
+    decals_.clear();
     interactiveObjects_.clear();
     enemies_.clear();
     width_ = 0;
     height_ = 0;
     spawnTileX_ = 2;
     spawnTileY_ = 2;
+    alarmTriggered_ = false;
 
     std::vector<std::string> rawRows;
     std::vector<WorldDoor> configuredDoors;
     std::vector<PendingItemSpawn> pendingItems;
     std::vector<PendingNoteSpawn> pendingNotes;
+    std::vector<PendingDecalSpawn> pendingDecals;
     std::vector<PendingInteractiveSpawn> pendingInteractives;
     std::vector<PendingEnemySpawn> pendingEnemies;
     bool inLayout = false;
@@ -188,6 +226,40 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
                     std::move(code),
                     std::move(doorTag),
                     std::move(restTitle),
+                    0,
+                    0,
+                });
+            }
+        } else if (keyword == "alarm_terminal") {
+            int tx = 0;
+            int ty = 0;
+            int lureX = 0;
+            int lureY = 0;
+            if (iss >> tx >> ty >> lureX >> lureY) {
+                pendingInteractives.push_back(PendingInteractiveSpawn{
+                    InteractiveKind::AlarmTerminal,
+                    tx,
+                    ty,
+                    {},
+                    {},
+                    {},
+                    lureX,
+                    lureY,
+                });
+            }
+        } else if (keyword == "exit_door") {
+            int tx = 0;
+            int ty = 0;
+            if (iss >> tx >> ty) {
+                pendingInteractives.push_back(PendingInteractiveSpawn{
+                    InteractiveKind::ExitDoor,
+                    tx,
+                    ty,
+                    {},
+                    {},
+                    {},
+                    0,
+                    0,
                 });
             }
         } else if (keyword == "note") {
@@ -212,6 +284,13 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
                         dur = 10;
                     }
                     spawn.item = makeMeleePipe(dur);
+                    pendingItems.push_back(std::move(spawn));
+                } else if (itemKind == "knife") {
+                    int dur = 12;
+                    if (!(iss >> dur)) {
+                        dur = 12;
+                    }
+                    spawn.item = makeKnife(dur);
                     pendingItems.push_back(std::move(spawn));
                 } else if (itemKind == "pistol") {
                     int ammo = 6;
@@ -248,6 +327,26 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
             PendingEnemySpawn enemySpawn;
             if (iss >> enemySpawn.tileX >> enemySpawn.tileY >> enemySpawn.kind) {
                 pendingEnemies.push_back(std::move(enemySpawn));
+            }
+        } else if (keyword == "decal") {
+            int tx = 0;
+            int ty = 0;
+            std::string kindName;
+            if (iss >> tx >> ty >> kindName) {
+                if (const auto kindOpt = parseDecalKind(kindName); kindOpt.has_value()) {
+                    PendingDecalSpawn decalSpawn;
+                    decalSpawn.kind = *kindOpt;
+                    decalSpawn.tileX = tx;
+                    decalSpawn.tileY = ty;
+                    if (!(iss >> decalSpawn.angleDegrees)) {
+                        decalSpawn.angleDegrees = 0.0f;
+                    }
+                    if (!(iss >> decalSpawn.scale)) {
+                        decalSpawn.scale = 1.0f;
+                    }
+                    decalSpawn.scale = std::clamp(decalSpawn.scale, 0.5f, 2.0f);
+                    pendingDecals.push_back(decalSpawn);
+                }
             }
         }
     }
@@ -336,6 +435,18 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
         });
     }
 
+    for (const auto& pending : pendingDecals) {
+        decals_.push_back(MapDecal{
+            pending.kind,
+            pending.tileX,
+            pending.tileY,
+            tileCenterWorld(pending.tileX, pending.tileY),
+            pending.angleDegrees,
+            pending.scale,
+            static_cast<std::uint32_t>(pending.tileX * 37 + pending.tileY * 17),
+        });
+    }
+
     for (auto& pending : pendingInteractives) {
         const Vec2 center = tileCenterWorld(pending.tileX, pending.tileY);
         InteractiveObject obj;
@@ -359,6 +470,14 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
             obj.targetDoorTag = std::move(pending.paramB);
             obj.puzzleTitle = std::move(pending.title);
             obj.solved = false;
+        } else if (pending.kind == InteractiveKind::AlarmTerminal) {
+            obj.solidBox = AABB{center.x - 16.0f, center.y - 12.0f, 32.0f, 24.0f};
+            obj.hasSolidCollision = false;
+            obj.used = false;
+            obj.lureTargetWorld = tileCenterWorld(pending.lureTileX, pending.lureTileY);
+        } else if (pending.kind == InteractiveKind::ExitDoor) {
+            obj.solidBox = AABB{center.x - 28.0f, center.y - 20.0f, 56.0f, 40.0f};
+            obj.hasSolidCollision = false;
         }
 
         interactiveObjects_.push_back(std::move(obj));
@@ -371,6 +490,8 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
         }
         if (pending.kind == "common") {
             enemies_.push_back(std::make_unique<CommonEnemy>(spawnPos));
+        } else if (pending.kind == "boss") {
+            enemies_.push_back(std::make_unique<BossEnemy>(spawnPos));
         }
     }
 
@@ -384,10 +505,12 @@ void Room::buildFallbackRoom(const std::string& mapId) {
     height_ = 12;
     spawnTileX_ = 3;
     spawnTileY_ = 5;
+    alarmTriggered_ = false;
     zones_.clear();
     doors_.clear();
     groundItems_.clear();
     groundNotes_.clear();
+    decals_.clear();
     interactiveObjects_.clear();
     enemies_.clear();
     tiles_.assign(static_cast<std::size_t>(width_ * height_), TileType::Floor);
@@ -767,7 +890,9 @@ InteractiveObject* Room::findNearestInteractiveMutable(Vec2 worldPos,
     InteractiveObject* bestObj = nullptr;
 
     for (auto& obj : interactiveObjects_) {
-        if (obj.kind == InteractiveKind::HexAltar && obj.used) {
+        if ((obj.kind == InteractiveKind::HexAltar ||
+             obj.kind == InteractiveKind::AlarmTerminal) &&
+            obj.used) {
             continue;
         }
         const float dSq = (obj.position - worldPos).lengthSquared();
@@ -802,6 +927,18 @@ void Room::emitNoise(Vec2 origin, float radius) {
     for (auto& enemy : enemies_) {
         if (enemy != nullptr && enemy->isAlive()) {
             enemy->alertToNoise(origin, radius);
+        }
+    }
+}
+
+void Room::triggerAlarm(Vec2 lureWorldPos) {
+    if (alarmTriggered_) {
+        return;
+    }
+    alarmTriggered_ = true;
+    for (auto& enemy : enemies_) {
+        if (enemy != nullptr && enemy->isAlive()) {
+            enemy->onAlarmTriggered(lureWorldPos);
         }
     }
 }
