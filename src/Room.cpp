@@ -316,11 +316,12 @@ bool Room::loadFromFile(const std::string& mapId, const std::filesystem::path& f
                 spawn.tileY = ty;
 
                 if (itemKind == "melee_pipe") {
-                    int dur = 10;
+                    int dur = 12;
                     if (!(iss >> dur)) {
-                        dur = 10;
+                        dur = 12;
                     }
-                    spawn.item = makeMeleePipe(dur);
+                    // Legacy map alias: this old object name is now a knife.
+                    spawn.item = makeKnife(dur);
                     pendingItems.push_back(std::move(spawn));
                 } else if (itemKind == "knife") {
                     int dur = 12;

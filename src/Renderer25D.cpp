@@ -1976,8 +1976,8 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
                           ? std::clamp(player.walkFrame(), 0, Player::kWalkFrameCount - 1) + 1
                           : 1;
 
-    // The equipped weapon decides which character sheet is shown. There is no
-    // dedicated pipe art, so every melee weapon uses the knife set. While standing
+    // The equipped weapon decides which character sheet is shown. Every melee
+    // weapon uses the dedicated knife set. While standing
     // still we use the dedicated idle pose for the current facing direction.
     const char* walkPrefix = "player_walk";
     const char* idlePrefix = "player_idle";

@@ -43,7 +43,7 @@ struct ItemInstance {
     [[nodiscard]] const char* textureKey() const {
         switch (type) {
             case ItemType::MeleeWeapon:
-                return id == "melee_knife" ? "item_knife" : "item_melee";
+                return "item_knife";
             case ItemType::Pistol:
                 return "item_pistol";
             case ItemType::PistolAmmo:
@@ -62,25 +62,12 @@ struct GroundItem {
     ItemInstance item{};
 };
 
-inline ItemInstance makeMeleePipe(int durability = 10) {
-    ItemInstance item;
-    item.type = ItemType::MeleeWeapon;
-    item.id = "melee_pipe";
-    item.name = "Zardzewiala Rura";
-    item.description = "Cicha bron biala o krotkim zasiegu. Peka po zuzyciu.";
-    item.durability = durability;
-    item.maxDurability = 10;
-    item.damage = 35.0f;
-    item.range = 76.0f;
-    return item;
-}
-
 inline ItemInstance makeKnife(int durability = 12) {
     ItemInstance item;
     item.type = ItemType::MeleeWeapon;
     item.id = "melee_knife";
     item.name = "Ostry Noz";
-    item.description = "Szybkie, ciche ciecie na bliski dystans. Wytrzymalszy od rury.";
+    item.description = "Szybkie, ciche ciecie nozem na bliski dystans.";
     item.durability = durability;
     item.maxDurability = 12;
     item.damage = 30.0f;
