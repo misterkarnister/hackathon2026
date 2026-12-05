@@ -47,6 +47,7 @@ private:
     void updateMousePosition();
     void update(double deltaSeconds);
     void updateVfx(float dt);
+    void updateEcholocation(float dt);
     void updateSixthSense(float dt);
     void updateGlassTraps(float dt);
     void updateWorldPrompt();
@@ -89,6 +90,7 @@ private:
     std::vector<BulletTracerVfx> bulletTracers_;
     std::vector<NoiseRingVfx> noiseRings_;
     std::vector<SixthSensePulseVfx> sixthSensePulses_;
+    std::vector<EcholocationPulseVfx> echolocationPulses_;
 
     std::optional<WorldPrompt> activeWorldPrompt_;
     std::string transientPromptText_;
@@ -101,6 +103,8 @@ private:
     bool departmentKeyEventFired_ = false;
 
     float sixthSenseTimer_ = 0.75f;
+    float echolocationTimer_ = 0.0f;
+    bool echolocationActiveLast_ = false;
     float stepSoundTimer_ = 0.0f;
     float monsterMusicTimer_ = 0.0f;
     std::uint32_t rngState_ = 0x9E3779B9u;

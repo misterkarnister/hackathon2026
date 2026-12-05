@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 
 namespace hackathon {
 
@@ -11,7 +12,26 @@ void Inventory::clear() {
     for (auto& s : slots_) {
         s.reset();
     }
+    capacity_ = kMaxSlots;
     equippedSlot_.reset();
+}
+
+void Inventory::setCapacity(std::size_t capacity) {
+    capacity_ = std::clamp<std::size_t>(capacity, 1, kMaxSlots);
+    if (equippedSlot_.has_value() && *equippedSlot_ >= capacity_) {
+        equippedSlot_.reset();
+    }
+}
+
+std::vector<ItemInstance> Inventory::takeOverflowItems() {
+    std::vector<ItemInstance> overflow;
+    for (std::size_t i = capacity_; i < kMaxSlots; ++i) {
+        if (slots_[i].has_value()) {
+            overflow.push_back(std::move(*slots_[i]));
+            slots_[i].reset();
+        }
+    }
+    return overflow;
 }
 
 bool Inventory::tryAddItem(const ItemInstance& incoming) {
@@ -21,7 +41,8 @@ bool Inventory::tryAddItem(const ItemInstance& incoming) {
 
 bool Inventory::transferIn(ItemInstance& inOutItem) {
     if (inOutItem.type == ItemType::PistolAmmo) {
-        for (auto& slotOpt : slots_) {
+        for (std::size_t i = 0; i < capacity_; ++i) {
+            auto& slotOpt = slots_[i];
             if (slotOpt.has_value() && slotOpt->type == ItemType::PistolAmmo &&
                 slotOpt->quantity < slotOpt->maxStack) {
                 const int space = slotOpt->maxStack - slotOpt->quantity;
@@ -34,7 +55,7 @@ bool Inventory::transferIn(ItemInstance& inOutItem) {
             }
         }
 
-        for (std::size_t i = 0; i < kMaxSlots; ++i) {
+        for (std::size_t i = 0; i < capacity_; ++i) {
             if (!slots_[i].has_value()) {
                 slots_[i] = inOutItem;
                 inOutItem.quantity = 0;
@@ -44,7 +65,7 @@ bool Inventory::transferIn(ItemInstance& inOutItem) {
         return false;
     }
 
-    for (std::size_t i = 0; i < kMaxSlots; ++i) {
+    for (std::size_t i = 0; i < capacity_; ++i) {
         if (!slots_[i].has_value()) {
             slots_[i] = inOutItem;
             if (!equippedSlot_.has_value() && inOutItem.isWeapon()) {
@@ -60,7 +81,7 @@ bool Inventory::transferIn(ItemInstance& inOutItem) {
 bool Inventory::equipOrUseSlot(std::size_t slotIndex,
                                Player& player,
                                std::string& outFeedback) {
-    if (slotIndex >= kMaxSlots || !slots_[slotIndex].has_value()) {
+    if (slotIndex >= capacity_ || !slots_[slotIndex].has_value()) {
         return false;
     }
 
@@ -105,7 +126,7 @@ bool Inventory::equipOrUseSlot(std::size_t slotIndex,
 }
 
 std::optional<ItemInstance> Inventory::dropSlot(std::size_t slotIndex) {
-    if (slotIndex >= kMaxSlots || !slots_[slotIndex].has_value()) {
+    if (slotIndex >= capacity_ || !slots_[slotIndex].has_value()) {
         return std::nullopt;
     }
 
@@ -119,7 +140,7 @@ std::optional<ItemInstance> Inventory::dropSlot(std::size_t slotIndex) {
 
 bool Inventory::damageEquippedMelee(bool& outBroken) {
     outBroken = false;
-    if (!equippedSlot_.has_value() || *equippedSlot_ >= kMaxSlots) {
+    if (!equippedSlot_.has_value() || *equippedSlot_ >= capacity_) {
         return false;
     }
 
@@ -138,7 +159,7 @@ bool Inventory::damageEquippedMelee(bool& outBroken) {
 }
 
 bool Inventory::consumeEquippedPistolAmmo() {
-    if (!equippedSlot_.has_value() || *equippedSlot_ >= kMaxSlots) {
+    if (!equippedSlot_.has_value() || *equippedSlot_ >= capacity_) {
         return false;
     }
 
@@ -157,12 +178,13 @@ bool Inventory::consumeEquippedPistolAmmo() {
 
 bool Inventory::reloadPistol(std::string& outFeedback) {
     ItemInstance* pistol = nullptr;
-    if (equippedSlot_.has_value() && *equippedSlot_ < kMaxSlots &&
+    if (equippedSlot_.has_value() && *equippedSlot_ < capacity_ &&
         slots_[*equippedSlot_].has_value() &&
         slots_[*equippedSlot_]->type == ItemType::Pistol) {
         pistol = &(*slots_[*equippedSlot_]);
     } else {
-        for (auto& slotOpt : slots_) {
+        for (std::size_t i = 0; i < capacity_; ++i) {
+            auto& slotOpt = slots_[i];
             if (slotOpt.has_value() && slotOpt->type == ItemType::Pistol) {
                 pistol = &(*slotOpt);
                 break;
@@ -182,7 +204,7 @@ bool Inventory::reloadPistol(std::string& outFeedback) {
     }
 
     int loaded = 0;
-    for (std::size_t i = 0; i < kMaxSlots && needed > 0; ++i) {
+    for (std::size_t i = 0; i < capacity_ && needed > 0; ++i) {
         if (!slots_[i].has_value() || slots_[i]->type != ItemType::PistolAmmo) {
             continue;
         }
@@ -209,7 +231,8 @@ bool Inventory::hasKey(const std::string& keyId) const {
     if (keyId.empty()) {
         return true;
     }
-    for (const auto& slotOpt : slots_) {
+    for (std::size_t i = 0; i < capacity_; ++i) {
+        const auto& slotOpt = slots_[i];
         if (slotOpt.has_value() && slotOpt->type == ItemType::Key &&
             slotOpt->keyId == keyId) {
             return true;
@@ -218,9 +241,20 @@ bool Inventory::hasKey(const std::string& keyId) const {
     return false;
 }
 
+bool Inventory::hasPistol() const {
+    for (std::size_t i = 0; i < capacity_; ++i) {
+        const auto& slotOpt = slots_[i];
+        if (slotOpt.has_value() && slotOpt->type == ItemType::Pistol) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int Inventory::totalReservePistolAmmo() const {
     int total = 0;
-    for (const auto& slotOpt : slots_) {
+    for (std::size_t i = 0; i < capacity_; ++i) {
+        const auto& slotOpt = slots_[i];
         if (slotOpt.has_value() && slotOpt->type == ItemType::PistolAmmo) {
             total += slotOpt->quantity;
         }
@@ -230,8 +264,8 @@ int Inventory::totalReservePistolAmmo() const {
 
 std::size_t Inventory::occupiedCount() const {
     std::size_t count = 0;
-    for (const auto& slotOpt : slots_) {
-        if (slotOpt.has_value()) {
+    for (std::size_t i = 0; i < capacity_; ++i) {
+        if (slots_[i].has_value()) {
             ++count;
         }
     }
@@ -240,14 +274,14 @@ std::size_t Inventory::occupiedCount() const {
 
 const std::optional<ItemInstance>& Inventory::slot(std::size_t index) const {
     static const std::optional<ItemInstance> kEmpty{};
-    if (index >= kMaxSlots) {
+    if (index >= capacity_) {
         return kEmpty;
     }
     return slots_[index];
 }
 
 const ItemInstance* Inventory::equippedItem() const {
-    if (!equippedSlot_.has_value() || *equippedSlot_ >= kMaxSlots) {
+    if (!equippedSlot_.has_value() || *equippedSlot_ >= capacity_) {
         return nullptr;
     }
     const auto& slotOpt = slots_[*equippedSlot_];
@@ -259,15 +293,15 @@ void Inventory::cycleWeaponSlots(int direction) {
         return;
     }
 
+    const int capacity = static_cast<int>(capacity_);
     const int step = direction > 0 ? 1 : -1;
     const int start = equippedSlot_.has_value()
                           ? static_cast<int>(*equippedSlot_)
-                          : (step > 0 ? -1 : static_cast<int>(kMaxSlots));
+                          : (step > 0 ? -1 : capacity);
 
-    for (std::size_t attempt = 0; attempt < kMaxSlots; ++attempt) {
+    for (std::size_t attempt = 0; attempt < capacity_; ++attempt) {
         const int idx =
-            (start + step * static_cast<int>(attempt + 1) + static_cast<int>(kMaxSlots) * 2) %
-            static_cast<int>(kMaxSlots);
+            (start + step * static_cast<int>(attempt + 1) + capacity * 2) % capacity;
         const auto& slotOpt = slots_[static_cast<std::size_t>(idx)];
         if (slotOpt.has_value() && slotOpt->isWeapon()) {
             equippedSlot_ = static_cast<std::size_t>(idx);

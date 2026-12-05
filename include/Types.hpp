@@ -74,6 +74,7 @@ struct PlayerSenses {
     float sixthSenseRange = kBaseSixthSenseRange;
     bool sixthSenseHallucinations = false;
     bool sixthSenseDisabled = false;
+    bool flashlightDisabled = false;
 };
 
 struct PlayerHexBonuses {
@@ -81,7 +82,13 @@ struct PlayerHexBonuses {
     bool meleeReinforced = false;
     float pistolDamageMultiplier = 1.0f;
     float pistolNoiseMultiplier = 1.0f;
+    float pistolReloadMultiplier = 1.0f;
     float healOnKill = 0.0f;
+    int inventorySlotsDelta = 0;
+    bool silentSteps = false;
+    bool glassImmune = false;
+    bool sixthSenseThroughWalls = false;
+    bool echolocationActive = false;
 };
 
 } // namespace hackathon

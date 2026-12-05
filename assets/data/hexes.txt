@@ -50,3 +50,24 @@ speed_mult 1.15
 sixth_sense_mult 1.25
 heal_on_kill 5
 hex_end
+
+hex_begin zmiazdzona_dlon
+name Pakt Zmiazdzonej Dloni
+price EKWIPUNEK 6 -> 4 sloty (nadmiar wypada pod oltarzem) oraz +60% czasu przeladowania broni palnej
+boon Szosty Zmysl +100% zasiegu (czerwone pulsy widoczne przez sciany)
+sixth_sense_mult 2.00
+sixth_sense_through_walls 1
+inventory_slots_delta -2
+pistol_reload_mult 1.60
+hex_end
+
+hex_begin wypalone_zyly
+name Pakt Wypalonych Zyl
+price LATARKA GASNIE NA ZAWSZE (automatyczna echolokacja co 3 sekundy)
+boon Predkosc +20%, bezszelestne kroki i pelna odpornosc na potluczone szklo
+speed_mult 1.20
+silent_steps 1
+glass_immune 1
+disable_flashlight 1
+echolocation 1
+hex_end

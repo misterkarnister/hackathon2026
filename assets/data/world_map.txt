@@ -3,8 +3,9 @@
 # North-West: Starting Cell, Azyl Stroza (safe), Gorne Archiwum, Reception/Archive.
 # South-West: Armory (code 4729), Generatorownia (hostile side branch).
 # East: Locked Observation Ward (ward key), Kaplica Azylu (safe), Laboratory (lab key),
-#       Prosektorium (code 8105) and Crematorium (crematorium key). Five Hex altars (four pacts +
-#       the trial pact in the starting cell).
+#       Prosektorium (code 8105) and Crematorium (crematorium key).
+# Hex Altars: 3 unique pacts total (utracone_oko in Azyl Stroza, zmiazdzona_dlon in Kaplica Azylu,
+#             wypalone_zyly in Laboratory - no duplicates).
 
 name Kompleks Badawczy Echo-4
 
@@ -76,11 +77,12 @@ door_key  44 31 klucz_krematorium Sluza Krematorium - wymagany klucz
 keypad 21 22 4729 armory_lock Zamek Szyfrowy Zbrojowni
 keypad 41 22 8105 morgue_lock Terminal Prosektorium
 
-# Starting Cell (Cela Przebudzenia) - Hex Altar #1 (trial pact at spawn) + Intro Note
-hex_altar 9 15 pakt_proby
+# Starting Cell (Cela Przebudzenia) - Intro Note (test altars removed; 3 unique altars on map)
 note  6 15 note_01
+hex_altar 9 15 zmiazdzona_dlon
+hex_altar 9 19 wypalone_zyly
 
-# Safe Room #1 (Azyl Stroza) - Chest + Medkit + Keeper Journal + Hex Altar (eye-loss pact)
+# Safe Room #1 (Azyl Stroza) - Chest + Medkit #1 + Keeper Journal + Hex Altar #1 (utracone_oko)
 chest 5 4
 item  11 4 medkit
 note  8 6 note_02
@@ -100,17 +102,16 @@ item 18 29 melee_pipe 10
 item 23 29 key klucz_oddzial Klucz do Oddzialu
 item 17 31 ammo 8
 
-# Generatorownia (hostile side branch south of the cell) - loot, technician note and danger
+# Generatorownia (hostile side branch south of the cell) - Medkit #2, technician note and danger
 item 4 27 medkit
 item 11 33 ammo 6
 note 5 30 note_03
 enemy 3 31 common
 enemy 10 26 common
 
-# Safe Room #2 (Kaplica Azylu, deep east sector) - Chest + Medkit + Hex Altar #2
+# Safe Room #2 (Kaplica Azylu, deep east sector) - Chest + Hex Altar #2 (zmiazdzona_dlon)
 chest 40 4
-item  46 4 medkit
-hex_altar 43 6 rozdwojona_jazn
+hex_altar 43 6 zmiazdzona_dlon
 
 # Infected Observation Ward (behind locked bulkhead 33,17) - Enemies, Pistol
 item  39 13 pistol 6
@@ -121,48 +122,47 @@ enemy 39 18 common
 enemy 48 21 common
 enemy 45 19 common
 
-# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #4 + Crematorium Key + Final Report
+# Laboratory (behind locked bulkhead 54,16, lab key in the Morgue) - Hex Altar #3 (wypalone_zyly) + Crematorium Key + Final Report
 item  61 18 ammo 10
 item  60 17 key klucz_krematorium Klucz do Krematorium
 note  57 14 note_05
-hex_altar 59 20 krwawe_szklo
+hex_altar 59 20 wypalone_zyly
 enemy 58 16 common
 enemy 61 13 common
 enemy 56 19 common
 
-# Morgue & Isolation (behind Keypad 8105) - Enemies, Lab Key, Supplies, Hex Altar #3
+# Morgue & Isolation (behind Keypad 8105) - Enemies, Lab Key, Medkit #3
 item  30 29 ammo 12
 item  41 33 medkit
 item  29 33 key klucz_lab Klucz Laboratoryjny
-hex_altar 42 30 olowiane_nogi
 enemy 31 31 common
 enemy 39 28 common
 enemy 43 34 common
 enemy 33 34 common
 
-# Crematorium (past the Morgue / Laboratory) - final hostile wing
+# Crematorium (past the Morgue / Laboratory) - final hostile wing (Boss stays in Crematorium)
 item 47 29 ammo 8
-item 55 33 medkit
 enemy 48 30 common
 enemy 54 33 common
 
-# Butterfly Effect: Alarm Siren Terminal in Ward entrance (lures common enemies to NE corner 51,11)
+# Butterfly Effect: Alarm Siren Terminal in Ward entrance
+# Note: 51 11 is the lure destination ONLY for common enemies in the Ward (does NOT lure the Boss)
 alarm_terminal 38 15 51 11
 note 38 16 note_04
 
-# Final Guardian Boss + Evacuation Exit Door in Crematorium
+# Final Guardian Boss + Evacuation Exit Door in Crematorium (enraged by siren, never lured to 51 11)
 enemy 52 31 boss
 exit_door 56 31
 
-# Wall posters (poster <tx> <ty> <posterId> [paper|scratch|blood]); must sit on a '#' wall with floor below
+# Wall posters (poster <tx> <ty> <posterId> [paper|scratch|blood]); must sit on '#' with floor below
 poster 11 1 wall_code_armory_1 scratch
-poster 29 11 poster_armory_2
-poster 21 11 poster_evacuation
-poster 38 10 poster_ward_silence
+poster 29 11 poster_armory_2 paper
+poster 21 11 poster_evacuation blood
+poster 38 10 poster_ward_silence paper
 poster 41 1 wall_chapel_oath scratch
 poster 48 10 wall_code_morgue blood
 
-# Environmental Storytelling Decals (purely visual, non-blocking; Safe Room #1 kept clean)
+# Environmental Storytelling Decals & Glass Traps (glass deals 10 DMG + noise)
 decal 4 15 papers 15 1.0
 decal 9 17 glass 0 0.95
 decal 3 13 wall_blood 0 1.0
@@ -174,6 +174,9 @@ decal 19 15 stroller -18 1.05
 decal 20 15 teddy 24 1.0
 decal 25 13 papers -22 1.05
 decal 22 21 glass 30 1.0
+decal 24 15 glass -10 1.05
+decal 29 18 glass 15 1.0
+decal 20 23 glass -25 1.0
 decal 30 17 blood_drag 0 1.1
 decal 32 17 blood_drag 0 1.15
 decal 28 11 wall_blood 0 1.0
@@ -194,7 +197,9 @@ decal 38 17 blood_pool 12 1.1
 decal 40 15 papers 35 1.0
 decal 45 14 stroller 22 1.0
 decal 47 15 teddy -28 0.95
+decal 39 14 glass -12 1.05
 decal 43 19 glass 14 1.05
+decal 47 17 glass 28 1.0
 decal 40 20 blood_drag 90 1.1
 decal 40 22 blood_drag 90 1.15
 decal 51 16 blood_drag 0 1.1
@@ -202,12 +207,14 @@ decal 40 10 wall_blood 0 1.0
 decal 48 10 wall_blood 0 1.1
 
 decal 57 17 glass -20 1.1
+decal 59 15 glass 12 1.0
 decal 58 20 blood_pool 25 1.1
 decal 60 15 papers 18 1.0
 decal 59 11 wall_blood 0 1.0
 
 decal 40 27 blood_pool -20 1.15
 decal 34 30 blood_drag 25 1.15
+decal 35 30 glass 18 1.05
 decal 37 33 papers -12 1.0
 decal 41 30 blood_pool 45 1.2
 decal 43 31 blood_drag 0 1.1
@@ -216,6 +223,7 @@ decal 38 26 wall_blood 0 1.0
 
 decal 47 31 blood_drag 0 1.2
 decal 50 29 blood_pool 25 1.3
+decal 50 30 glass 10 1.05
 decal 51 33 glass -15 1.1
 decal 54 31 blood_drag 0 1.15
 decal 49 26 wall_blood 0 1.1

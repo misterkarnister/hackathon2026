@@ -11,9 +11,9 @@ note_end
 
 note_begin note_02
 title Dziennik Stroza (Azyl #1)
-Jesli to czytasz, schroniles sie w moim pokoju dyzurnym. Korzystaj ze Skrzyni Depozytowej, bo w kieszeniach uniesiesz najwyzej szesc przedmiotow.
+Jesli to czytasz, schroniles sie w moim pokoju dyzurnym. Korzystaj ze Skrzyni Depozytowej (miesci dwanascie przedmiotow), bo w kieszeniach uniesiesz najwyzej szesc rzeczy.
 
-Pierwsze dwie cyfry kodu do Zbrojowni wydrapalem na tynku tutaj, w Azylu. Dopoki nie zdobedziesz broni, pod zadnym pozorem nie otwieraj wschodniej sluzy!
+Pierwsze dwie cyfry kodu do Zbrojowni wydrapalem na tynku tutaj, w Azylu. Ruszam na wschod sprawdzic Oddzial, ale Ty pod zadnym pozorem nie otwieraj wschodniej sluzy bez broni!
 note_end
 
 note_begin note_03
@@ -25,18 +25,18 @@ note_end
 
 note_begin note_04
 title Instrukcja Terminalu Syreny
-Terminal przy wejsciu na Oddzial uruchamia syrene ewakuacyjna w polnocno-wschodnim rogu sali.
+Klucz do Laboratorium zamknieto w Prosektorium na poludniu. Uciekajacy lekarz wymazal krwia kod do jego terminala na kafelkach w polnocno-wschodniej czesci tego Oddzialu.
 
-Halas natychmiast odciagnie i zdezorientuje zwyklych zakazonych, pozwalajac odczytac kod ze sciany bez marnowania amunicji.
+Terminal przy wejsciu uruchamia syrene ewakuacyjna w rogu sali. Halas odciagnie wszystkie Obiekty w polnocno-wschodni naroznik Oddzialu, pozwalajac odczytac kod ze sciany bez marnowania amunicji.
 
-UWAGA: Ryk syreny niesie sie az do Krematorium - obudzi i rozwscieczy tamtejszego Straznika, ktory natychmiast wykryje kazdego wchodzacego do srodka.
+UWAGA: Ryk syreny niesie sie az do Krematorium - obudzi i rozwscieczy zamknietego tam Straznika (stanie sie silniejszy i szybszy na swoim posterunku, choc nie opusci Krematorium).
 note_end
 
 note_begin note_05
 title Ostatni Raport z Laboratorium
-Zaspawalismy wrota ewakuacyjne w Krematorium od srodka, zeby Stroz nie wydostal sie na powierzchnie. Podczas buntu wypil ze wszystkich czasz naraz - stracil oczy, ale slyszy kazdy krok.
+Zaspawalismy wrota ewakuacyjne w Krematorium od srodka. Stroz z Azylu probowal powstrzymac bunt na wlasna reke i wypil ze wszystkich czasz naraz - stracil oczy oraz rozum, ale slyszy kazdy krok.
 
-Ostatni Oltarz tutaj nie ma juz bezpiecznej ofiary. Pamietaj tez: nie ufaj wszystkim czerwonym pulsom w ciemnosci - czesc z nich nie nalezy do ludzi.
+Oltarz w Kaplicy wyostrza Szosty Zmysl i pozwala wyczuc pulsy Obiektow przez sciany kosztem slabszej reki. Tutaj, w Laboratorium, stoi oltarz Wypalonych Zyl: gasi latarke na zawsze, ale daje pasywna echolokacje (ujawniajaca otoczenie i slady na scianach), szybszy krok oraz niewrazliwosc na szklo.
 note_end
 
 poster_begin wall_code_armory_1

@@ -22,6 +22,11 @@ constexpr float kMeleeRustleRadius = 55.0f;
 constexpr float kPistolNoiseRadius = 560.0f;
 constexpr float kGlassNoiseRadius = 300.0f;
 constexpr float kGlassStepCooldown = 2.0f;
+constexpr float kGlassDamage = 10.0f;
+constexpr float kEcholocationInterval = 3.0f;
+constexpr float kEcholocationDuration = 1.8f;
+constexpr float kEcholocationMaxRadius = 768.0f;
+constexpr float kBasePistolReloadSeconds = 0.90f;
 constexpr float kSixthSenseInterval = 1.45f;
 
 std::uint32_t nextRandom(std::uint32_t& state) {
@@ -132,6 +137,9 @@ void Game::restartRun() {
     bulletTracers_.clear();
     noiseRings_.clear();
     sixthSensePulses_.clear();
+    echolocationPulses_.clear();
+    echolocationTimer_ = 0.0f;
+    echolocationActiveLast_ = false;
     activeWorldPrompt_.reset();
     transientPromptTimer_ = 0.0f;
     stepSoundTimer_ = 0.0f;
@@ -249,8 +257,11 @@ void Game::handleEvent(const SDL_Event& event) {
             } else if (event.key.key == SDLK_E) {
                 handleInteractKey();
             } else if (event.key.key == SDLK_R) {
-                std::string feedback;
-                player_.inventory().reloadPistol(feedback);
+                if (!player_.isReloading() && player_.inventory().hasPistol()) {
+                    player_.startPistolReload(
+                        kBasePistolReloadSeconds *
+                        player_.hexBonuses().pistolReloadMultiplier);
+                }
             } else if (event.key.key >= SDLK_1 && event.key.key <= SDLK_6) {
                 const std::size_t idx =
                     static_cast<std::size_t>(event.key.key - SDLK_1);
@@ -563,6 +574,40 @@ void Game::updateMousePosition() {
     mouseRenderPos_ = Vec2{renderX, renderY};
 }
 
+void Game::updateEcholocation(float dt) {
+    const bool active = player_.hexBonuses().echolocationActive;
+
+    if (!active) {
+        echolocationActiveLast_ = false;
+        echolocationTimer_ = 0.0f;
+        echolocationPulses_.clear();
+        return;
+    }
+
+    if (!echolocationActiveLast_) {
+        echolocationPulses_.push_back(EcholocationPulseVfx{
+            player_.position(),
+            kEcholocationMaxRadius,
+            kEcholocationDuration,
+            kEcholocationDuration,
+        });
+        echolocationTimer_ = kEcholocationInterval;
+        echolocationActiveLast_ = true;
+        return;
+    }
+
+    echolocationTimer_ -= dt;
+    if (echolocationTimer_ <= 0.0f) {
+        echolocationPulses_.push_back(EcholocationPulseVfx{
+            player_.position(),
+            kEcholocationMaxRadius,
+            kEcholocationDuration,
+            kEcholocationDuration,
+        });
+        echolocationTimer_ = kEcholocationInterval;
+    }
+}
+
 void Game::updateVfx(float dt) {
     for (auto& slash : meleeSlashes_) {
         slash.timer -= dt;
@@ -585,6 +630,12 @@ void Game::updateVfx(float dt) {
     }
     std::erase_if(sixthSensePulses_,
                   [](const SixthSensePulseVfx& p) { return p.timer <= 0.0f; });
+
+    for (auto& pulse : echolocationPulses_) {
+        pulse.timer -= dt;
+    }
+    std::erase_if(echolocationPulses_,
+                  [](const EcholocationPulseVfx& p) { return p.timer <= 0.0f; });
 
     if (transientPromptTimer_ > 0.0f) {
         transientPromptTimer_ = std::max(0.0f, transientPromptTimer_ - dt);
@@ -611,11 +662,24 @@ void Game::updateGlassTraps(float dt) {
     const int ty = static_cast<int>(
         std::floor(player_.position().y / Room::kTileSize));
     const int tileKey = ty * worldMap_.width() + tx;
+    bool enteredNewTile = false;
 
-    if (tileKey == lastPlayerTileKey_) {
+    if (tileKey != lastPlayerTileKey_) {
+        // Leaving a glass tile ends its cooldown. Re-entering must deal damage
+        // again, while moving inside the same tile must not.
+        glassCooldowns_.erase(lastPlayerTileKey_);
+        lastPlayerTileKey_ = tileKey;
+        enteredNewTile = true;
+    }
+
+    // Pakt Wypalonych Zyl: complete immunity to broken glass (noise and damage).
+    if (player_.hexBonuses().glassImmune) {
         return;
     }
-    lastPlayerTileKey_ = tileKey;
+
+    if (!enteredNewTile) {
+        return;
+    }
 
     if (glassCooldowns_.find(tileKey) != glassCooldowns_.end()) {
         return;
@@ -660,6 +724,10 @@ void Game::dispatchGameplayEvents() {
 }
 
 void Game::handleGlassStep(const GameplayEvent& event) {
+    if (player_.hexBonuses().glassImmune) {
+        return;
+    }
+
     worldMap_.emitNoise(event.position, event.radius, true);
     noiseRings_.push_back(NoiseRingVfx{
         event.position,
@@ -667,9 +735,10 @@ void Game::handleGlassStep(const GameplayEvent& event) {
         0.45f,
         0.45f,
     });
-    transientPromptText_ = "[Szklo peka pod stopami!]";
+    player_.takeDamage(kGlassDamage, Vec2{0.0f, 0.0f}, worldMap_);
+    transientPromptText_ = "[Szklo peka! Skaleczenie -10 HP]";
     transientPromptPos_ = event.position;
-    transientPromptTimer_ = 1.1f;
+    transientPromptTimer_ = 1.4f;
     onGlassStep(event.position);
 }
 
@@ -696,7 +765,7 @@ void Game::handlePosterRead(const GameplayEvent& event) {
 
 void Game::onGlassStep(Vec2 position) {
     (void)position;
-    // TODO(audio): audio_.playSfx("glass_step", 0.8f);
+    audio_.playSfx("hurt", 0.55f);
 }
 
 void Game::onDepartmentKeyPickedUp(const std::string& keyId) {
@@ -739,7 +808,10 @@ void Game::updateSixthSense(float dt) {
             continue;
         }
 
-        if (!Renderer25D::isPointInFlashlightCone(
+        const bool throughWalls =
+            player_.hexBonuses().sixthSenseThroughWalls;
+        if (throughWalls ||
+            !Renderer25D::isPointInFlashlightCone(
                 worldMap_, player_, enemyPtr->position())) {
             sixthSensePulses_.push_back(SixthSensePulseVfx{
                 enemyPtr->position(),
@@ -929,7 +1001,9 @@ void Game::update(double deltaSeconds) {
     if (player_.isAlive() && (player_.position() - prevPlayerPos).lengthSquared() > 0.25f) {
         stepSoundTimer_ -= dt;
         if (stepSoundTimer_ <= 0.0f) {
-            audio_.playSfx("step", 0.42f);
+            if (!player_.hexBonuses().silentSteps) {
+                audio_.playSfx("step", 0.42f);
+            }
             stepSoundTimer_ = 0.40f;
         }
     } else {
@@ -940,6 +1014,7 @@ void Game::update(double deltaSeconds) {
     dispatchGameplayEvents();
 
     worldMap_.updateVisitedZones(player_.position());
+    updateEcholocation(dt);
 
     // Update nearby enemies on the continuous map
     const float healthBeforeEnemies = player_.senses().health;
@@ -975,6 +1050,7 @@ void Game::render() {
         &bulletTracers_,
         &noiseRings_,
         &sixthSensePulses_,
+        &echolocationPulses_,
         (!ui_.isBlockingGameplay() && activeWorldPrompt_.has_value())
             ? &(*activeWorldPrompt_)
             : nullptr,
