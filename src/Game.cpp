@@ -105,7 +105,7 @@ bool Game::init(const char* title, int width, int height) {
     audio_.loadMusic("music_monster", assets_.resolvePathUtf8("audio/monster.mp3"));
     audio_.loadMusic("music_boss", assets_.resolvePathUtf8("audio/boss.mp3"));
     audio_.loadMusic("music_hex", assets_.resolvePathUtf8("audio/hex_loop.wav"));
-    audio_.playMusic("music_bg", 0.35f);
+    audio_.playMusic("music_bg", 0.55f);
 
     if (!renderer25d_.init(renderer_)) {
         shutdown();
@@ -177,7 +177,7 @@ void Game::restartRun() {
 
     loadWorldMap();
     audio_.stopOverlayMusic();
-    audio_.playMusic("music_bg", 0.35f);
+    audio_.playMusic("music_bg", 0.55f);
 }
 
 void Game::run() {
@@ -367,7 +367,7 @@ void Game::handleInteractKey() {
         if (door->lockType == DoorLockType::Key) {
             if (player_.inventory().hasKey(door->requiredKeyId)) {
                 door->open = true;
-                audio_.playSfx("door_open", 0.85f);
+                audio_.playSfx("door_open", 0.96f);
                 transientPromptText_ = "[Drzwi otwarte]";
                 transientPromptPos_ = doorWorld;
                 transientPromptTimer_ = 1.4f;
@@ -392,7 +392,7 @@ void Game::handleInteractKey() {
         prop != nullptr) {
         switch (prop->kind) {
             case InteractiveKind::Chest:
-                audio_.playSfx("door_open", 0.75f);
+                audio_.playSfx("door_open", 0.85f);
                 ui_.openChestStorage();
                 return;
             case InteractiveKind::HexAltar:
@@ -447,7 +447,7 @@ void Game::handleInteractKey() {
         const std::string pickedKeyId = candidate.keyId;
         if (player_.inventory().transferIn(candidate)) {
             (void)worldMap_.takeGroundItem(*nearestIdx);
-            audio_.playSfx("item_pickup", 0.85f);
+            audio_.playSfx("item_pickup", 0.95f);
             if (!pickedKeyId.empty()) {
                 queueGameplayEvent(GameplayEvent::key(itemPos, pickedKeyId));
             }
@@ -484,7 +484,7 @@ void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
     player_.startAttackAnimation(
         Player::AttackAnimation::Melee, player_.aimDirection(), kMeleeCooldownSeconds);
-    audio_.playSfx("knife_attack", 0.85f);
+    audio_.playSfx("knife_attack", 0.80f);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
     const Vec2 aimDir = player_.aimDirection();
@@ -533,7 +533,8 @@ void Game::performMeleeAttack(const ItemInstance& weapon) {
         hitAnyEnemy = true;
         if (!enemyPtr->isAlive()) {
             ++killsCount;
-            audio_.playSfx(enemyPtr->isBoss() ? "boss_dead" : "monster_dead", 0.90f);
+            audio_.playSfx(enemyPtr->isBoss() ? "boss_dead" : "monster_dead",
+                           enemyPtr->isBoss() ? 0.90f : 0.72f);
         }
     }
 
@@ -558,7 +559,7 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kPistolCooldownSeconds);
     player_.startAttackAnimation(
         Player::AttackAnimation::Pistol, player_.aimDirection(), kPistolCooldownSeconds);
-    audio_.playSfx("gunshot", 0.95f);
+    audio_.playSfx("gunshot", 0.855f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
     const Vec2 aimDir = player_.aimDirection();
@@ -596,7 +597,8 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
             weapon.damage * player_.hexBonuses().pistolDamageMultiplier;
         hitEnemy->takeDamage(effectiveDmg, aimDir * 310.0f, worldMap_);
         if (!hitEnemy->isAlive()) {
-            audio_.playSfx(hitEnemy->isBoss() ? "boss_dead" : "monster_dead", 0.90f);
+            audio_.playSfx(hitEnemy->isBoss() ? "boss_dead" : "monster_dead",
+                           hitEnemy->isBoss() ? 0.90f : 0.72f);
             if (player_.hexBonuses().healOnKill > 0.0f) {
                 player_.heal(player_.hexBonuses().healOnKill);
             }
@@ -828,7 +830,7 @@ void Game::handlePosterRead(const GameplayEvent& event) {
 void Game::onGlassStep(Vec2 position) {
     (void)position;
     audio_.playSfx("hurt", 0.55f);
-    audio_.playSfx("glass_shatter", 0.80f);
+    audio_.playSfx("glass_shatter", 0.64f);
 }
 
 void Game::onDepartmentKeyPickedUp(const std::string& keyId) {
@@ -894,7 +896,7 @@ void Game::updateSixthSense(float dt) {
     // Cue only for real enemy pings, and only once the previous cue finished so
     // rapid pings do not stack on top of each other.
     if (enemyPulseCreated && sixthSenseSoundCooldown_ <= 0.0f) {
-        audio_.playSfx("sixth_sense", 0.55f);
+        audio_.playSfx("sixth_sense", 0.70f);
         sixthSenseSoundCooldown_ =
             std::max(audio_.soundDurationSeconds("sixth_sense"), 0.10f);
     }
@@ -1053,11 +1055,11 @@ void Game::updateMusic(float dt) {
     }
 
     if (bossFight) {
-        audio_.playMusic("music_boss", 0.45f);
+        audio_.playMusic("music_boss", 0.405f);
     } else if (monsterMusicTimer_ > 0.0f) {
-        audio_.playMusic("music_monster", 0.45f);
+        audio_.playMusic("music_monster", 0.47f);
     } else {
-        audio_.playMusic("music_bg", 0.35f);
+        audio_.playMusic("music_bg", 0.55f);
     }
 }
 
@@ -1109,7 +1111,7 @@ void Game::update(double deltaSeconds) {
     if (ui_.mode() == UiMode::HexAltar) {
         // Looping track while the player decides whether to take a pact; it
         // pauses the current music and resumes it on exit.
-        audio_.playOverlayMusic("music_hex", 0.45f);
+        audio_.playOverlayMusic("music_hex", 0.36f);
     }
 
     if (ui_.isBlockingGameplay()) {
@@ -1159,11 +1161,11 @@ void Game::update(double deltaSeconds) {
         }
     }
     if (player_.senses().health < healthBeforeEnemies - 0.01f) {
-        audio_.playSfx("player_damage_taken", 0.90f);
+        audio_.playSfx("player_damage_taken", 0.64f);
     }
 
     if (playerAliveLastFrame_ && !player_.isAlive()) {
-        audio_.playSfx("player_dead", 1.0f);
+        audio_.playSfx("player_dead", 0.80f);
     }
     playerAliveLastFrame_ = player_.isAlive();
 

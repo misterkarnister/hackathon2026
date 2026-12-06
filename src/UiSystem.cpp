@@ -376,7 +376,7 @@ void UiSystem::submitKeypadInput(Room& worldMap, AudioManager& audio) {
     if (keypadInput_ == activeKeypad_->passCode) {
         activeKeypad_->solved = true;
         worldMap.unlockDoorsByTag(activeKeypad_->targetDoorTag);
-        audio.playSfx("door_open", 0.85f);
+        audio.playSfx("door_open", 0.96f);
         closeAll();
     } else {
         modalFeedback_ = "BLEDNY KOD! Sprawdz wskazowki w Notatniku [TAB].";
@@ -596,10 +596,10 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 if (count > 0) {
                     if (key == SDLK_W || key == SDLK_UP) {
                         selectedNoteIndex_ = (selectedNoteIndex_ + count - 1) % count;
-                        audio.playSfx("read_note", 0.55f);
+                        audio.playSfx("read_note", 0.75f);
                     } else if (key == SDLK_S || key == SDLK_DOWN) {
                         selectedNoteIndex_ = (selectedNoteIndex_ + 1) % count;
-                        audio.playSfx("read_note", 0.55f);
+                        audio.playSfx("read_note", 0.75f);
                     }
                 }
             } else if (activeTab_ == MenuTab::Inventory) {
@@ -779,7 +779,7 @@ void UiSystem::handlePauseMenuClick(Vec2 mousePos,
             };
             if (pointInRect(mousePos, rowRect)) {
                 selectedNoteIndex_ = i;
-                audio.playSfx("read_note", 0.55f);
+                audio.playSfx("read_note", 0.75f);
                 return;
             }
         }
@@ -851,7 +851,7 @@ void UiSystem::handleChestClick(Vec2 mousePos,
             const std::string itemName = moving.name;
             if (player.inventory().transferIn(moving)) {
                 chestSlots_[j].reset();
-                audio.playSfx("item_pickup", 0.75f);
+                audio.playSfx("item_pickup", 0.85f);
                 modalFeedback_ = "Wyjeto ze Skrzyni: " + itemName;
             } else {
                 chestSlots_[j]->quantity = moving.quantity;
@@ -887,7 +887,6 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
             !hexSystem.isHexActive(activeAltar_->linkedHexId)) {
             hexSelectionRequest_ = HexSelectionRequest{
                 activeAltar_, activeAltar_->linkedHexId, activeAltar_->position};
-            audio.playSfx("hex", 0.90f);
             audio.playSfx("hex_accepted", 0.90f);
         }
         activeAltar_->used = true;
