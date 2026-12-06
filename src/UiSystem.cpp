@@ -47,6 +47,31 @@ bool pointInRect(Vec2 p, const SDL_FRect& r) {
     return p.x >= r.x && p.x <= (r.x + r.w) && p.y >= r.y && p.y <= (r.y + r.h);
 }
 
+struct MainMenuLayout {
+    float uiScale = 1.0f;
+    SDL_FRect startButton{};
+    SDL_FRect quitButton{};
+};
+
+MainMenuLayout computeMainMenuLayout(int viewW, int viewH) {
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+    const float uiScale =
+        std::clamp(std::min(winW / 1280.0f, winH / 720.0f), 0.75f, 1.15f);
+    const float buttonW = 360.0f * uiScale;
+    const float buttonH = 62.0f * uiScale;
+    const float gap = 22.0f * uiScale;
+    const float startY = winH * 0.42f;
+
+    MainMenuLayout layout;
+    layout.uiScale = uiScale;
+    layout.startButton =
+        SDL_FRect{(winW - buttonW) * 0.5f, startY, buttonW, buttonH};
+    layout.quitButton =
+        SDL_FRect{(winW - buttonW) * 0.5f, startY + buttonH + gap, buttonW, buttonH};
+    return layout;
+}
+
 std::string elideDebugText(const std::string& text, float maxWidth, float scale) {
     const float charW =
         static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) * scale;
@@ -131,6 +156,11 @@ std::string buildExamineDetails(const ItemInstance& item) {
 }
 
 } // namespace
+
+void UiSystem::showMainMenu() {
+    mode_ = UiMode::MainMenu;
+    mainMenuSelection_ = 0;
+}
 
 void UiSystem::showTitleIntro() {
     mode_ = UiMode::TitleIntro;
@@ -379,6 +409,63 @@ void UiSystem::handleEvent(const SDL_Event& event,
         return;
     }
 
+    if (mode_ == UiMode::MainMenu) {
+        int viewW = 1280;
+        int viewH = 720;
+        if (renderer != nullptr) {
+            SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
+        }
+        const MainMenuLayout layout = computeMainMenuLayout(viewW, viewH);
+
+        const auto activateSelection = [&]() {
+            if (mainMenuSelection_ == 0) {
+                showTitleIntro();
+            } else {
+                quitRequested_ = true;
+            }
+        };
+
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+            const SDL_Keycode key = event.key.key;
+            if (key == SDLK_UP || key == SDLK_W) {
+                mainMenuSelection_ = 0;
+            } else if (key == SDLK_DOWN || key == SDLK_S) {
+                mainMenuSelection_ = 1;
+            } else if (key == SDLK_RETURN || key == SDLK_KP_ENTER ||
+                       key == SDLK_SPACE) {
+                activateSelection();
+            } else if (key == SDLK_ESCAPE) {
+                quitRequested_ = true;
+            }
+        } else if (event.type == SDL_EVENT_MOUSE_MOTION && renderer != nullptr) {
+            float rx = event.motion.x;
+            float ry = event.motion.y;
+            SDL_RenderCoordinatesFromWindow(
+                renderer, event.motion.x, event.motion.y, &rx, &ry);
+            const Vec2 mousePos{rx, ry};
+            if (pointInRect(mousePos, layout.startButton)) {
+                mainMenuSelection_ = 0;
+            } else if (pointInRect(mousePos, layout.quitButton)) {
+                mainMenuSelection_ = 1;
+            }
+        } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                   event.button.button == SDL_BUTTON_LEFT && renderer != nullptr) {
+            float rx = event.button.x;
+            float ry = event.button.y;
+            SDL_RenderCoordinatesFromWindow(
+                renderer, event.button.x, event.button.y, &rx, &ry);
+            const Vec2 mousePos{rx, ry};
+            if (pointInRect(mousePos, layout.startButton)) {
+                mainMenuSelection_ = 0;
+                activateSelection();
+            } else if (pointInRect(mousePos, layout.quitButton)) {
+                mainMenuSelection_ = 1;
+                activateSelection();
+            }
+        }
+        return;
+    }
+
     if (mode_ == UiMode::TitleIntro) {
         if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
             const SDL_Keycode key = event.key.key;
@@ -564,6 +651,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 handleAlarmChoiceClick(clickPos, viewW, viewH, worldMap, audio);
                 break;
             case UiMode::None:
+            case UiMode::MainMenu:
             case UiMode::TitleIntro:
             case UiMode::EndingScreen:
             case UiMode::DocumentInspect:
@@ -1325,6 +1413,102 @@ void UiSystem::renderHud(SDL_Renderer* renderer,
              roomTextScale,
              ColorRGBA{218, 226, 238, 255},
              roomLabel);
+}
+
+void UiSystem::renderMainMenu(SDL_Renderer* renderer, int viewW, int viewH) {
+    const float winW = static_cast<float>(viewW);
+    const float winH = static_cast<float>(viewH);
+    const MainMenuLayout layout = computeMainMenuLayout(viewW, viewH);
+    const float uiScale = layout.uiScale;
+
+    // Keep the slowly panning map visible but subdued behind the menu.
+    const SDL_FRect full{0.0f, 0.0f, winW, winH};
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 4, 6, 11, 118);
+    SDL_RenderFillRect(renderer, &full);
+
+    // Title
+    const float titleScale = 6.4f * uiScale;
+    const float titleY = winH * 0.135f;
+    drawCenteredText(renderer,
+                     winW * 0.5f,
+                     titleY,
+                     titleScale,
+                     ColorRGBA{236, 70, 78, 255},
+                     "Cost Lab");
+
+    const float dividerW = 360.0f * uiScale;
+    const float dividerY = titleY + 78.0f * uiScale;
+    SDL_SetRenderDrawColor(renderer, 132, 42, 50, 210);
+    SDL_RenderLine(renderer,
+                   winW * 0.5f - dividerW * 0.5f,
+                   dividerY,
+                   winW * 0.5f + dividerW * 0.5f,
+                   dividerY);
+
+    const auto drawMenuButton = [&](const SDL_FRect& rect,
+                                    const char* label,
+                                    bool selected) {
+        const float pulse = 0.78f + 0.22f * std::sin(uiPulseTime_ * 4.2f);
+        if (selected) {
+            SDL_SetRenderDrawColor(renderer, 76, 18, 24, 238);
+        } else {
+            SDL_SetRenderDrawColor(renderer, 10, 12, 18, 216);
+        }
+        SDL_RenderFillRect(renderer, &rect);
+
+        SDL_SetRenderDrawColor(renderer,
+                               selected ? 236 : 92,
+                               selected ? 70 : 48,
+                               selected ? 78 : 58,
+                               selected ? 255 : 205);
+        SDL_RenderRect(renderer, &rect);
+
+        if (selected) {
+            const SDL_FRect accent{rect.x + 9.0f * uiScale,
+                                   rect.y + 10.0f * uiScale,
+                                   4.0f * uiScale,
+                                   rect.h - 20.0f * uiScale};
+            SDL_SetRenderDrawColor(renderer,
+                                   236,
+                                   70,
+                                   78,
+                                   static_cast<Uint8>(255.0f * pulse));
+            SDL_RenderFillRect(renderer, &accent);
+        }
+
+        const float labelScale = 2.4f * uiScale;
+        const float labelH = 8.0f * labelScale;
+        drawCenteredText(renderer,
+                         rect.x + rect.w * 0.5f,
+                         rect.y + (rect.h - labelH) * 0.5f - 2.0f * uiScale,
+                         labelScale,
+                         selected ? ColorRGBA{255, 238, 240, 255}
+                                  : ColorRGBA{198, 204, 216, 230},
+                         label);
+    };
+
+    drawMenuButton(layout.startButton, "Start", mainMenuSelection_ == 0);
+    drawMenuButton(layout.quitButton, "Wyjdz", mainMenuSelection_ == 1);
+
+    drawCenteredText(renderer,
+                     winW * 0.5f,
+                     layout.quitButton.y + layout.quitButton.h + 22.0f * uiScale,
+                     1.3f * uiScale,
+                     ColorRGBA{160, 168, 182, 205},
+                     "[ W / S ] wybor    [ ENTER ] zatwierdz");
+
+    const std::string credit = "Made By BBO(Bring Back Ondraszek)";
+    const float creditScale = 1.3f * uiScale;
+    const float creditW = static_cast<float>(credit.size()) *
+                          static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) *
+                          creditScale;
+    drawText(renderer,
+             winW - creditW - 24.0f * uiScale,
+             winH - 34.0f * uiScale,
+             creditScale,
+             ColorRGBA{182, 188, 200, 215},
+             credit);
 }
 
 void UiSystem::renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH) {
@@ -2822,6 +3006,10 @@ void UiSystem::render(SDL_Renderer* renderer,
     int viewH = 720;
     SDL_GetRenderOutputSize(renderer, &viewW, &viewH);
 
+    if (mode_ == UiMode::MainMenu) {
+        renderMainMenu(renderer, viewW, viewH);
+        return;
+    }
     if (mode_ == UiMode::TitleIntro) {
         renderTitleIntro(renderer, viewW, viewH);
         return;
@@ -2862,6 +3050,7 @@ void UiSystem::render(SDL_Renderer* renderer,
             renderDocumentInspect(renderer, viewW, viewH);
             break;
         case UiMode::None:
+        case UiMode::MainMenu:
         case UiMode::TitleIntro:
         case UiMode::EndingScreen:
             break;

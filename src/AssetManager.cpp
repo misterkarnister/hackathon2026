@@ -1,12 +1,16 @@
 #include "AssetManager.hpp"
 
 #include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace hackathon {
 
@@ -36,6 +40,7 @@ bool AssetManager::init(SDL_Renderer* renderer) {
 
 void AssetManager::shutdown() {
     textures_.clear();
+    spriteFrames_.clear();
     renderer_ = nullptr;
     assetRoot_.clear();
 }
@@ -264,6 +269,14 @@ bool AssetManager::loadAll() {
         loadPixelTexture(key, path);
     }
 
+    // Player attack sheets are single-image 4x4 grids (rows = directions,
+    // columns = frames) exported with an opaque checkerboard instead of alpha,
+    // so they are loaded through the background-keying path.
+    loadKeyedSpriteSheet("player_knife_swing_sheet",
+                         "textures/animation_player_knife_swing.png");
+    loadKeyedSpriteSheet("player_gunshot_sheet",
+                         "textures/animation_player_gunshot.png");
+
     // Enemy animation frames. The common enemy (slimak) has directional walk and
     // attack cycles, while the boss uses one walk cycle and three attack variants.
     constexpr int kEnemyFrameCount = 4;
@@ -424,9 +437,257 @@ bool AssetManager::loadOptionalTextureWithFallbacks(
     return false;
 }
 
+bool AssetManager::loadKeyedSpriteSheet(const std::string& key,
+                                        const std::string& relativePath) {
+    if (renderer_ == nullptr) {
+        return false;
+    }
+
+    const std::filesystem::path resolved = resolvePath(relativePath);
+    std::error_code ec;
+    if (!std::filesystem::exists(resolved, ec)) {
+        std::printf("[AssetManager] Optional sprite sheet '%s' missing; skipped.\n",
+                    relativePath.c_str());
+        return false;
+    }
+
+    const std::string utf8Path = resolvePathUtf8(relativePath);
+    SDL_Surface* raw = IMG_Load(utf8Path.c_str());
+    if (raw == nullptr) {
+        std::fprintf(stderr, "IMG_Load failed for '%s': %s\n", utf8Path.c_str(), SDL_GetError());
+        return false;
+    }
+
+    SDL_Surface* surface = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(raw);
+    if (surface == nullptr) {
+        std::fprintf(stderr, "SDL_ConvertSurface failed for '%s': %s\n",
+                     utf8Path.c_str(), SDL_GetError());
+        return false;
+    }
+
+    const int width = surface->w;
+    const int height = surface->h;
+    const int pitch = surface->pitch;
+    auto* pixels = static_cast<std::uint8_t*>(surface->pixels);
+
+    // The exported checkerboard uses two near-neutral tones (gray ~219 and white
+    // ~254) with no meaningful saturation, but the knife blade is also painted in
+    // near-white. Keying every bright neutral pixel would punch holes in the
+    // blade, so instead: flood-fill the background in from the sheet border, then
+    // remove enclosed pockets only when they contain both checker tones.
+    const auto pixelAt = [&](int x, int y) -> std::uint8_t* {
+        return pixels + static_cast<std::size_t>(y) * pitch +
+               static_cast<std::size_t>(x) * 4;
+    };
+    const auto brightNeutral = [&](int x, int y) {
+        const std::uint8_t* px = pixelAt(x, y);
+        const int r = px[0];
+        const int g = px[1];
+        const int b = px[2];
+        const int maxChannel = std::max({r, g, b});
+        const int minChannel = std::min({r, g, b});
+        const int luma = (r + g + b) / 3;
+        return maxChannel - minChannel <= 16 && luma >= 195;
+    };
+
+    const std::size_t pixelCount =
+        static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    // 0 = unvisited, 1 = keyed background, 2 = preserved enclosed art.
+    std::vector<std::uint8_t> state(pixelCount, 0);
+    std::vector<int> stack;
+    stack.reserve(4096);
+
+    const auto seedBackground = [&](int x, int y) {
+        const std::size_t index = static_cast<std::size_t>(y) * width + x;
+        if (state[index] != 0 || !brightNeutral(x, y)) {
+            return;
+        }
+        state[index] = 1;
+        stack.push_back(static_cast<int>(index));
+    };
+
+    for (int x = 0; x < width; ++x) {
+        seedBackground(x, 0);
+        seedBackground(x, height - 1);
+    }
+    for (int y = 1; y + 1 < height; ++y) {
+        seedBackground(0, y);
+        seedBackground(width - 1, y);
+    }
+    while (!stack.empty()) {
+        const int index = stack.back();
+        stack.pop_back();
+        const int x = index % width;
+        const int y = index / width;
+        if (x > 0) {
+            seedBackground(x - 1, y);
+        }
+        if (x + 1 < width) {
+            seedBackground(x + 1, y);
+        }
+        if (y > 0) {
+            seedBackground(x, y - 1);
+        }
+        if (y + 1 < height) {
+            seedBackground(x, y + 1);
+        }
+    }
+
+    // Enclosed background pockets (between an arm and the body, for example)
+    // contain both checker tones. Flat white regions such as the knife blade do
+    // not, so they are kept.
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const std::size_t startIndex =
+                static_cast<std::size_t>(y) * width + x;
+            if (state[startIndex] != 0 || !brightNeutral(x, y)) {
+                continue;
+            }
+            std::vector<int> cells;
+            state[startIndex] = 2;
+            stack.push_back(static_cast<int>(startIndex));
+            std::size_t grayTone = 0;
+            while (!stack.empty()) {
+                const int index = stack.back();
+                stack.pop_back();
+                cells.push_back(index);
+                const int cx = index % width;
+                const int cy = index / width;
+                const std::uint8_t* px = pixelAt(cx, cy);
+                if ((px[0] + px[1] + px[2]) / 3 <= 242) {
+                    ++grayTone;
+                }
+                const auto visit = [&](int nx, int ny) {
+                    const std::size_t next =
+                        static_cast<std::size_t>(ny) * width + nx;
+                    if (state[next] == 0 && brightNeutral(nx, ny)) {
+                        state[next] = 2;
+                        stack.push_back(static_cast<int>(next));
+                    }
+                };
+                if (cx > 0) {
+                    visit(cx - 1, cy);
+                }
+                if (cx + 1 < width) {
+                    visit(cx + 1, cy);
+                }
+                if (cy > 0) {
+                    visit(cx, cy - 1);
+                }
+                if (cy + 1 < height) {
+                    visit(cx, cy + 1);
+                }
+            }
+            if (grayTone * 5 >= cells.size()) {
+                for (const int index : cells) {
+                    state[static_cast<std::size_t>(index)] = 1;
+                }
+            }
+        }
+    }
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (state[static_cast<std::size_t>(y) * width + x] == 1) {
+                pixelAt(x, y)[3] = 0;
+            }
+        }
+    }
+
+    // Record the visible bounds of every 4x4 cell so the renderer can draw each
+    // frame cropped to its content and plant the character's feet correctly.
+    std::vector<SpriteSheetFrame> frames;
+    const int columns = 4;
+    const int rows = 4;
+    const int cellWidth = width / columns;
+    const int cellHeight = height / rows;
+    frames.reserve(static_cast<std::size_t>(columns * rows));
+    for (int row = 0; row < rows; ++row) {
+        for (int column = 0; column < columns; ++column) {
+            const int cellX0 = column * cellWidth;
+            const int cellY0 = row * cellHeight;
+            int minX = cellX0 + cellWidth;
+            int minY = cellY0 + cellHeight;
+            int maxX = cellX0 - 1;
+            int maxY = cellY0 - 1;
+            for (int y = cellY0; y < cellY0 + cellHeight; ++y) {
+                const std::uint8_t* rowPixels =
+                    pixels + static_cast<std::size_t>(y) * pitch;
+                for (int x = cellX0; x < cellX0 + cellWidth; ++x) {
+                    if (rowPixels[static_cast<std::size_t>(x) * 4 + 3] > 8) {
+                        minX = std::min(minX, x);
+                        minY = std::min(minY, y);
+                        maxX = std::max(maxX, x);
+                        maxY = std::max(maxY, y);
+                    }
+                }
+            }
+
+            SpriteSheetFrame frame{};
+            if (maxX < minX || maxY < minY) {
+                frame.source = SDL_FRect{static_cast<float>(cellX0),
+                                         static_cast<float>(cellY0),
+                                         static_cast<float>(cellWidth),
+                                         static_cast<float>(cellHeight)};
+                frame.feetAnchorX = static_cast<float>(cellX0) + cellWidth * 0.5f;
+            } else {
+                frame.source = SDL_FRect{
+                    static_cast<float>(minX),
+                    static_cast<float>(minY),
+                    static_cast<float>(maxX - minX + 1),
+                    static_cast<float>(maxY - minY + 1),
+                };
+
+                // Median x of the opaque pixels in the lowest fifth of the cell
+                // approximates the spot between the feet, which is what should stay
+                // fixed on screen while the arms and weapon move.
+                const int footBandStart = minY + (maxY - minY + 1) * 4 / 5;
+                std::vector<int> footXs;
+                footXs.reserve(static_cast<std::size_t>(maxX - minX + 1) * 8);
+                for (int y = footBandStart; y <= maxY; ++y) {
+                    const std::uint8_t* rowPixels =
+                        pixels + static_cast<std::size_t>(y) * pitch;
+                    for (int x = minX; x <= maxX; ++x) {
+                        if (rowPixels[static_cast<std::size_t>(x) * 4 + 3] > 8) {
+                            footXs.push_back(x);
+                        }
+                    }
+                }
+                if (!footXs.empty()) {
+                    const auto middle = footXs.begin() + footXs.size() / 2;
+                    std::nth_element(footXs.begin(), middle, footXs.end());
+                    frame.feetAnchorX = static_cast<float>(*middle);
+                } else {
+                    frame.feetAnchorX =
+                        static_cast<float>(minX) + (maxX - minX + 1) * 0.5f;
+                }
+            }
+            frames.push_back(frame);
+        }
+    }
+
+    auto texture = std::make_unique<Texture>();
+    if (!texture->loadFromSurface(renderer_, surface)) {
+        SDL_DestroySurface(surface);
+        return false;
+    }
+    SDL_DestroySurface(surface);
+
+    textures_.insert_or_assign(key, std::move(texture));
+    spriteFrames_.insert_or_assign(key, std::move(frames));
+    return true;
+}
+
 const Texture* AssetManager::getTexture(const std::string& key) const {
     const auto it = textures_.find(key);
     return it == textures_.end() ? nullptr : it->second.get();
+}
+
+const std::vector<SpriteSheetFrame>* AssetManager::getSpriteFrames(
+    const std::string& key) const {
+    const auto it = spriteFrames_.find(key);
+    return it == spriteFrames_.end() ? nullptr : &it->second;
 }
 
 } // namespace hackathon

@@ -17,7 +17,14 @@ public:
         Right,
     };
 
+    enum class AttackAnimation {
+        None,
+        Melee,
+        Pistol,
+    };
+
     static constexpr int kWalkFrameCount = 4;
+    static constexpr int kAttackFrameCount = 4;
     static constexpr float kColliderWidth = 28.0f;
     static constexpr float kColliderHeight = 18.0f;
     static constexpr float kVisualWidth = 30.0f;
@@ -47,6 +54,18 @@ public:
     [[nodiscard]] bool canAttack() const { return isAlive() && attackCooldownTimer_ <= 0.0f; }
     void startAttackCooldown(float cooldownSeconds) { attackCooldownTimer_ = cooldownSeconds; }
     [[nodiscard]] float hurtFlashRatio() const;
+
+    // Starts the one-shot attack animation. It overrides walk/idle visuals until
+    // the timer runs out, and faces the direction the attack was aimed at.
+    void startAttackAnimation(AttackAnimation animation,
+                              Vec2 aimDirection,
+                              float durationSeconds);
+    [[nodiscard]] bool isAttackAnimating() const {
+        return attackAnimation_ != AttackAnimation::None && attackAnimationTimer_ > 0.0f;
+    }
+    [[nodiscard]] AttackAnimation attackAnimation() const { return attackAnimation_; }
+    [[nodiscard]] int attackAnimationFrame() const;
+    [[nodiscard]] Facing attackFacing() const { return attackFacing_; }
 
     [[nodiscard]] Vec2 position() const { return position_; }
     [[nodiscard]] bool isWalking() const { return isWalking_; }
@@ -85,6 +104,11 @@ private:
     Facing facing_ = Facing::Down;
     int walkFrame_ = 0;
     float walkAnimTimer_ = 0.0f;
+
+    AttackAnimation attackAnimation_ = AttackAnimation::None;
+    Facing attackFacing_ = Facing::Down;
+    float attackAnimationTimer_ = 0.0f;
+    float attackAnimationDuration_ = 0.0f;
 
     PlayerSenses senses_{};
     PlayerHexBonuses hexBonuses_{};

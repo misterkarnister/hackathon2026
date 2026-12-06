@@ -293,6 +293,13 @@ bool Renderer25D::isWorldPositionVisible(const Room& room,
                                          const Player& player,
                                          const SceneOverlayState& overlay,
                                          Vec2 worldPos) const {
+    if (overlay.menuBackground) {
+        // The title screen keeps the player's darkness. No dynamic world objects
+        // (hex altars, glass, props, enemies, notes, items) are drawn there, so
+        // the flythrough only shows the dim static architecture.
+        return false;
+    }
+
     if (isPointInFlashlightCone(room, player, worldPos)) {
         return true;
     }
@@ -1928,6 +1935,74 @@ void Renderer25D::renderPlayer(const Player& player,
                                    12.0f / 255.0f,
                                    150.0f / 255.0f});
 
+    // Attack animations always win over walk/idle so a swing or shot is never
+    // masked by the locomotion cycle. The sheets are 4x4 grids: row = facing
+    // (left, right, front, back) and column = frame.
+    if (player.isAttackAnimating()) {
+        const bool pistol = player.attackAnimation() == Player::AttackAnimation::Pistol;
+        const char* sheetKey = pistol ? "player_gunshot_sheet" : "player_knife_swing_sheet";
+        const Texture* sheet = assets.getTexture(sheetKey);
+        if (sheet != nullptr && sheet->valid()) {
+            int row = 2;
+            switch (player.attackFacing()) {
+            case Player::Facing::Left:
+                row = 0;
+                break;
+            case Player::Facing::Right:
+                row = 1;
+                break;
+            case Player::Facing::Up:
+                row = 3;
+                break;
+            case Player::Facing::Down:
+            default:
+                row = 2;
+                break;
+            }
+            const int column = std::clamp(
+                player.attackAnimationFrame(), 0, Player::kAttackFrameCount - 1);
+
+            const float cellWidth = sheet->width() / 4.0f;
+            const float cellHeight = sheet->height() / 4.0f;
+            SDL_FRect source{static_cast<float>(column) * cellWidth,
+                             static_cast<float>(row) * cellHeight,
+                             cellWidth,
+                             cellHeight};
+            float feetAnchorX = source.x + source.w * 0.5f;
+            if (const std::vector<SpriteSheetFrame>* frames = assets.getSpriteFrames(sheetKey);
+                frames != nullptr &&
+                frames->size() >= static_cast<std::size_t>(4 * Player::kAttackFrameCount)) {
+                const SpriteSheetFrame& frame = (*frames)[static_cast<std::size_t>(row) *
+                                                              Player::kAttackFrameCount +
+                                                          static_cast<std::size_t>(column)];
+                source = frame.source;
+                feetAnchorX = frame.feetAnchorX;
+            }
+
+            // Keep the body at roughly the idle sprite's scale while letting the
+            // weapon extend past the usual silhouette. The frame is cropped to its
+            // content, so offset the destination by where the feet sit inside that
+            // crop instead of assuming the cell centre is the character.
+            constexpr float kAttackScale = 0.27f;
+            constexpr float kAttackFeetOffset = 3.0f;
+            const SDL_FRect attackRect{
+                feetScreen.x - (feetAnchorX - source.x) * kAttackScale,
+                feetScreen.y - kAttackFeetOffset - source.h * kAttackScale,
+                source.w * kAttackScale,
+                source.h * kAttackScale,
+            };
+
+            const float hurt = player.hurtFlashRatio();
+            if (hurt > 0.001f) {
+                const Uint8 tint = static_cast<Uint8>(255.0f - 120.0f * hurt);
+                SDL_SetTextureColorMod(sheet->get(), 255, tint, tint);
+            }
+            sheet->render(renderer_, source, attackRect);
+            SDL_SetTextureColorMod(sheet->get(), 255, 255, 255);
+            return;
+        }
+    }
+
     // Hero walk frames are 64x64 with the tallest body measuring about 56 px. The
     // idle sheets are normalized so the figure fills the 96 px frame, so scale the
     // walk art up by the same amount to keep both the same on-screen size.
@@ -2476,6 +2551,21 @@ void Renderer25D::renderLightingPass(const Room& room,
     SDL_SetRenderDrawColor(renderer_, 5, 7, 10, 255);
     SDL_RenderClear(renderer_);
 
+    if (overlay.menuBackground) {
+        // Title flythrough: same near-black lightmap as gameplay, with only the
+        // soft player aura at the camera focus. No flashlight cone, no fog
+        // memory, and no dynamic objects are revealed.
+        const Vec2 focus = worldToScreen(cameraWorld_);
+        renderProceduralRadialGlow(
+            focus, kPlayerAuraRadius, SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
+        renderProceduralRadialGlow(
+            focus, kPlayerCoreGlowRadius, SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
+
+        SDL_SetRenderTarget(renderer_, nullptr);
+        SDL_RenderTexture(renderer_, lightmapTexture_, nullptr, nullptr);
+        return;
+    }
+
     const Vec2 fogTopLeft = screenToWorld(Vec2{0.0f, 0.0f});
     const Vec2 fogBottomRight =
         screenToWorld(Vec2{static_cast<float>(outputWidth),
@@ -2849,7 +2939,9 @@ void Renderer25D::renderScene(const Room& room,
         room.height() - 1,
         static_cast<int>(std::ceil(bottomRightWorld.y / Room::kTileSize)));
 
-    updateFogOfWar(room, player, overlay);
+    if (!overlay.menuBackground) {
+        updateFogOfWar(room, player, overlay);
+    }
 
     // Pass 1: Floor, open thresholds, AO shadows, corpses, notes, and ground items
     renderFloorPass(room, assets, player, overlay, minTx, maxTx, minTy, maxTy);
@@ -2920,15 +3012,17 @@ void Renderer25D::renderScene(const Room& room,
         }
     }
 
-    renderQueue_.push_back(RenderItem{
-        player.position().y,
-        RenderKind::Player,
-        0,
-        0,
-        nullptr,
-        nullptr,
-        nullptr,
-    });
+    if (!overlay.menuBackground) {
+        renderQueue_.push_back(RenderItem{
+            player.position().y,
+            RenderKind::Player,
+            0,
+            0,
+            nullptr,
+            nullptr,
+            nullptr,
+        });
+    }
 
     std::stable_sort(renderQueue_.begin(),
                      renderQueue_.end(),
@@ -2964,8 +3058,13 @@ void Renderer25D::renderScene(const Room& room,
 
     renderCombatWorldVfx(overlay);
 
-    // Pass 3: 100% Pitch-Black Darkness Mask + Raycasted Flashlight Cone
+    // Pass 3: 100% Pitch-Black Darkness Mask + Raycasted Flashlight Cone.
+    // The title flythrough uses the same darkness mask (menu branch inside).
     renderLightingPass(room, player, assets, overlay, viewportWidth_, viewportHeight_);
+
+    if (overlay.menuBackground) {
+        return;
+    }
 
     // Pass 4: Acoustic gunshot waves + Sixth Sense pulses ON TOP of darkness (no HUD bars!)
     renderNoiseRingsPass(overlay);

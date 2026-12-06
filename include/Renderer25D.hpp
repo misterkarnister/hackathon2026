@@ -76,6 +76,10 @@ struct SceneOverlayState {
     const WorldPrompt* worldPrompt = nullptr;
     bool hideReticle = false;
     const HexTransformationVfx* transformation = nullptr;
+    // Used by the title screen: keeps the same near-black lighting as gameplay,
+    // reveals only a small aura at the flythrough focus, and hides dynamic
+    // objects (hex altars, glass, props, enemies, items), the player and reticle.
+    bool menuBackground = false;
 };
 
 class Renderer25D {

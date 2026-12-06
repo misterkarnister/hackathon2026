@@ -31,6 +31,10 @@ void Player::reset() {
     facing_ = Facing::Down;
     walkFrame_ = 0;
     walkAnimTimer_ = 0.0f;
+    attackAnimation_ = AttackAnimation::None;
+    attackFacing_ = Facing::Down;
+    attackAnimationTimer_ = 0.0f;
+    attackAnimationDuration_ = 0.0f;
     senses_ = PlayerSenses{};
     hexBonuses_ = PlayerHexBonuses{};
     inventory_.clear();
@@ -98,6 +102,12 @@ void Player::update(float deltaSeconds, const Room& room) {
         if (pistolReloadTimer_ <= 0.0f) {
             std::string feedback;
             inventory_.reloadPistol(feedback);
+        }
+    }
+    if (attackAnimation_ != AttackAnimation::None) {
+        attackAnimationTimer_ = std::max(0.0f, attackAnimationTimer_ - deltaSeconds);
+        if (attackAnimationTimer_ <= 0.0f) {
+            attackAnimation_ = AttackAnimation::None;
         }
     }
 
@@ -235,6 +245,34 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
         capacity - static_cast<int>(Inventory::kMaxSlots);
 
     hexBonuses_ = bonuses;
+}
+
+void Player::startAttackAnimation(AttackAnimation animation,
+                                  Vec2 aimDirection,
+                                  float durationSeconds) {
+    if (animation == AttackAnimation::None) {
+        return;
+    }
+
+    attackAnimation_ = animation;
+    attackAnimationDuration_ = std::max(0.05f, durationSeconds);
+    attackAnimationTimer_ = attackAnimationDuration_;
+    if (aimDirection.lengthSquared() > 0.0001f) {
+        attackFacing_ = facingFromDirection(aimDirection);
+    } else {
+        attackFacing_ = facing_;
+    }
+}
+
+int Player::attackAnimationFrame() const {
+    if (!isAttackAnimating()) {
+        return 0;
+    }
+    const float duration = std::max(0.0001f, attackAnimationDuration_);
+    const float progress = 1.0f - (attackAnimationTimer_ / duration);
+    const int frame =
+        static_cast<int>(progress * static_cast<float>(kAttackFrameCount));
+    return std::clamp(frame, 0, kAttackFrameCount - 1);
 }
 
 void Player::startPistolReload(float durationSeconds) {

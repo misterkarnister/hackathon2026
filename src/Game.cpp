@@ -114,7 +114,7 @@ bool Game::init(const char* title, int width, int height) {
         return false;
     }
 
-    ui_.showTitleIntro();
+    ui_.showMainMenu();
     timer_.start();
     running_ = true;
     return true;
@@ -236,6 +236,7 @@ void Game::handleEvent(const SDL_Event& event) {
     }
 
     if (ui_.isBlockingGameplay()) {
+        const UiMode modeBefore = ui_.mode();
         ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_, audio_);
         if (const auto selection = ui_.consumeHexSelectionRequest();
             selection.has_value()) {
@@ -250,6 +251,12 @@ void Game::handleEvent(const SDL_Event& event) {
             transformationVfx_.elapsedSeconds = 0.0f;
             player_.setMovementLocked(true);
             renderer25d_.triggerCameraShake(3.0f, 0.65f);
+        }
+
+        // Leaving the title screen hands the camera back to the player so the
+        // help card and gameplay start from the usual viewpoint.
+        if (modeBefore == UiMode::MainMenu && ui_.mode() != UiMode::MainMenu) {
+            renderer25d_.snapCamera(player_.position());
         }
         Vec2 alarmWavePos{};
         if (ui_.consumeAlarmActivatedWave(alarmWavePos)) {
@@ -468,6 +475,8 @@ void Game::performPrimaryAttack() {
 
 void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
+    player_.startAttackAnimation(
+        Player::AttackAnimation::Melee, player_.aimDirection(), kMeleeCooldownSeconds);
     audio_.playSfx("knife_attack", 0.85f);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
@@ -540,6 +549,8 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
+    player_.startAttackAnimation(
+        Player::AttackAnimation::Pistol, player_.aimDirection(), kPistolCooldownSeconds);
     audio_.playSfx("gunshot", 0.95f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
@@ -1043,12 +1054,50 @@ void Game::updateMusic(float dt) {
     }
 }
 
+void Game::updateMenuCamera(float dt) {
+    menuCameraTime_ += dt;
+    if (renderer_ == nullptr) {
+        return;
+    }
+
+    int viewW = 1280;
+    int viewH = 720;
+    SDL_GetRenderOutputSize(renderer_, &viewW, &viewH);
+
+    const float mapW = static_cast<float>(worldMap_.width()) * Room::kTileSize;
+    const float mapH = static_cast<float>(worldMap_.height()) * Room::kTileSize;
+    if (mapW <= 0.0f || mapH <= 0.0f) {
+        return;
+    }
+
+    // Keep the view inside the map when it is larger than the window; otherwise
+    // stay centred on it. The two slow sines give a continuous, unhurried flyover.
+    const float halfW = static_cast<float>(viewW) * 0.5f;
+    const float halfH = static_cast<float>(viewH) * 0.5f;
+    const float minX = std::min(halfW, mapW * 0.5f);
+    const float maxX = std::max(mapW - halfW, mapW * 0.5f);
+    const float minY = std::min(halfH, mapH * 0.5f);
+    const float maxY = std::max(mapH - halfH, mapH * 0.5f);
+
+    const float t = menuCameraTime_;
+    const float cameraX =
+        (minX + maxX) * 0.5f + std::sin(t * 0.052f) * (maxX - minX) * 0.5f;
+    const float cameraY = (minY + maxY) * 0.5f +
+                          std::sin(t * 0.037f + 1.2f) * (maxY - minY) * 0.5f;
+    renderer25d_.snapCamera(Vec2{cameraX, cameraY});
+}
+
 void Game::update(double deltaSeconds) {
     const float dt = static_cast<float>(deltaSeconds);
 
     audio_.update();
     ui_.updateVisuals(dt);
     updateMousePosition();
+
+    if (ui_.mode() == UiMode::MainMenu) {
+        updateMenuCamera(dt);
+        return;
+    }
 
     if (ui_.mode() == UiMode::HexAltar) {
         // Looping track while the player decides whether to take a pact; it
@@ -1184,6 +1233,7 @@ void Game::finishHexTransformation() {
 }
 
 void Game::render() {
+    const bool mainMenu = ui_.mode() == UiMode::MainMenu;
     const SceneOverlayState overlay{
         &meleeSlashes_,
         &bulletTracers_,
@@ -1195,6 +1245,7 @@ void Game::render() {
             : nullptr,
         ui_.isBlockingGameplay(),
         transformationVfx_.active ? &transformationVfx_ : nullptr,
+        mainMenu,
     };
 
     renderer25d_.renderScene(

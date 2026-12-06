@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL3/SDL_render.h>
+#include <SDL3/SDL_surface.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -18,6 +19,7 @@ public:
     Texture& operator=(Texture&& other) noexcept;
 
     bool load(SDL_Renderer* renderer, const std::filesystem::path& path);
+    bool loadFromSurface(SDL_Renderer* renderer, SDL_Surface* surface);
     void destroy();
 
     [[nodiscard]] bool valid() const { return texture_ != nullptr; }
@@ -29,6 +31,9 @@ public:
     bool setColorMod(std::uint8_t r, std::uint8_t g, std::uint8_t b) const;
     bool setAlphaMod(std::uint8_t a) const;
     bool render(SDL_Renderer* renderer, const SDL_FRect& destination) const;
+    bool render(SDL_Renderer* renderer,
+                const SDL_FRect& source,
+                const SDL_FRect& destination) const;
     bool render(SDL_Renderer* renderer, float x, float y) const;
     bool renderRotated(SDL_Renderer* renderer,
                        const SDL_FRect& destination,
