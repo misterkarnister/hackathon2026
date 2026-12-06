@@ -20,8 +20,6 @@
 namespace hackathon {
 
 namespace {
-constexpr float kCameraFollowSpeed = 8.5f;
-constexpr float kCameraMaxLookAhead = 46.0f;
 constexpr float kPlayerAuraRadius = 104.0f;
 constexpr float kPlayerCoreGlowRadius = 52.0f;
 
@@ -144,67 +142,22 @@ void Renderer25D::shutdown() {
     renderer_ = nullptr;
 }
 
-void Renderer25D::snapCamera(Vec2 worldPos) {
-    cameraWorld_ = worldPos;
-}
-
 void Renderer25D::clearFogOfWar() {
     std::fill(discoveredFogTiles_.begin(), discoveredFogTiles_.end(), 0);
 }
 
-void Renderer25D::updateCamera(Vec2 playerWorldPos,
-                               Vec2 mouseScreenPos,
-                               float deltaSeconds) {
+void Renderer25D::updateCamera(Vec2 playerWorldPos) {
     if (renderer_ != nullptr) {
         SDL_GetRenderOutputSize(renderer_, &viewportWidth_, &viewportHeight_);
     }
 
-    if (cameraShakeTimer_ > 0.0f) {
-        cameraShakeTimer_ = std::max(0.0f, cameraShakeTimer_ - deltaSeconds);
-        cameraShakePhase_ += deltaSeconds * 47.0f;
-        const float ratio = (cameraShakeDuration_ > 0.0f)
-                                ? (cameraShakeTimer_ / cameraShakeDuration_)
-                                : 0.0f;
-        const float amplitude = cameraShakeMagnitude_ * ratio;
-        cameraShakeOffset_ = Vec2{
-            std::sin(cameraShakePhase_ * 1.7f) * amplitude,
-            std::cos(cameraShakePhase_ * 2.3f) * amplitude,
-        };
-    } else {
-        cameraShakeOffset_ = Vec2{0.0f, 0.0f};
-    }
-
-    const Vec2 screenCenter{
-        static_cast<float>(viewportWidth_) * 0.5f,
-        static_cast<float>(viewportHeight_) * 0.5f,
-    };
-    const Vec2 mouseOffset = mouseScreenPos - screenCenter;
-    const float maxRadius = std::max(1.0f, std::min(screenCenter.x, screenCenter.y));
-    const float factor = std::clamp(mouseOffset.length() / maxRadius, 0.0f, 1.0f);
-    const Vec2 lookAhead =
-        mouseOffset.normalized() * (factor * kCameraMaxLookAhead);
-
-    const Vec2 targetWorld = playerWorldPos + lookAhead;
-    const float alpha = 1.0f - std::exp(-kCameraFollowSpeed * deltaSeconds);
-    cameraWorld_ += (targetWorld - cameraWorld_) * alpha;
-}
-
-void Renderer25D::triggerCameraShake(float magnitude, float duration) {
-    if (magnitude <= 0.0f || duration <= 0.0f) {
-        return;
-    }
-    cameraShakeMagnitude_ = magnitude;
-    cameraShakeDuration_ = duration;
-    cameraShakeTimer_ = duration;
-    cameraShakePhase_ = 0.0f;
+    cameraWorld_ = Vec2{std::round(playerWorldPos.x), std::round(playerWorldPos.y)};
 }
 
 Vec2 Renderer25D::worldToScreen(Vec2 worldPos) const {
     return Vec2{
-        worldPos.x - cameraWorld_.x + cameraShakeOffset_.x +
-            static_cast<float>(viewportWidth_) * 0.5f,
-        worldPos.y - cameraWorld_.y + cameraShakeOffset_.y +
-            static_cast<float>(viewportHeight_) * 0.5f,
+        worldPos.x - cameraWorld_.x + static_cast<float>(viewportWidth_) * 0.5f,
+        worldPos.y - cameraWorld_.y + static_cast<float>(viewportHeight_) * 0.5f,
     };
 }
 
@@ -1940,8 +1893,9 @@ void Renderer25D::renderPlayer(const Player& player,
     // masked by the locomotion cycle. The sheets are 4x4 grids: row = facing
     // (left, right, front, back) and column = frame.
     if (player.isAttackAnimating()) {
-        const bool pistol = player.attackAnimation() == Player::AttackAnimation::Pistol;
-        const char* sheetKey = pistol ? "player_gunshot_sheet" : "player_knife_swing_sheet";
+        // Only melee attacks have a dedicated sheet now; pistol shots keep the
+        // normal weapon-in-hand walk/idle pose.
+        const char* sheetKey = "player_knife_swing_sheet";
         const Texture* sheet = assets.getTexture(sheetKey);
         if (sheet != nullptr && sheet->valid()) {
             int row = 2;
@@ -2000,6 +1954,8 @@ void Renderer25D::renderPlayer(const Player& player,
             }
             sheet->render(renderer_, source, attackRect);
             SDL_SetTextureColorMod(sheet->get(), 255, 255, 255);
+            renderMeleePactOverlays(
+                player, assets, attackRect, source, kAttackScale, row, column);
             return;
         }
     }
@@ -2346,6 +2302,158 @@ void Renderer25D::renderPlayer(const Player& player,
     drawPactOverlays(walkSpriteRect, overlayState);
 }
 
+void Renderer25D::renderMeleePactOverlays(const Player& player,
+                                          const AssetManager& assets,
+                                          const SDL_FRect& attackRect,
+                                          const SDL_FRect& source,
+                                          float spriteScale,
+                                          int faceRow,
+                                          int frameColumn) {
+    const PlayerHexBonuses& bonuses = player.hexBonuses();
+    if (!bonuses.overlayEyeActive && !bonuses.overlayHandActive &&
+        !bonuses.overlayVeinsActive) {
+        return;
+    }
+
+    struct Anchor {
+        float x;
+        float y;
+    };
+
+    const int row = std::clamp(faceRow, 0, 3);
+    const int column =
+        std::clamp(frameColumn, 0, Player::kAttackFrameCount - 1);
+
+    // The knife sheet is a different drawing from the walk cycle, so every
+    // direction/frame gets its own anchor measured directly from the sheet.
+    // Values are cell-local pixels (688x384 per cell).
+    static constexpr Anchor kEyeTargets[4][4] = {
+        {{292.0f, 154.0f}, {287.0f, 157.0f}, {305.0f, 157.0f}, {279.0f, 157.0f}},
+        {{411.0f, 150.0f}, {413.0f, 152.0f}, {410.0f, 151.0f}, {401.0f, 148.0f}},
+        {{385.0f, 128.0f}, {384.0f, 129.0f}, {384.0f, 129.0f}, {376.0f, 128.0f}},
+        {{343.0f, 188.0f}, {343.0f, 190.0f}, {343.0f, 190.0f}, {343.0f, 188.0f}},
+    };
+    static constexpr Anchor kHandTargets[4][4] = {
+        {{369.0f, 318.0f}, {349.0f, 274.0f}, {445.0f, 287.0f}, {364.0f, 319.0f}},
+        {{430.0f, 269.0f}, {452.0f, 246.0f}, {451.0f, 268.0f}, {418.0f, 292.0f}},
+        {{430.0f, 275.0f}, {430.0f, 275.0f}, {257.0f, 275.0f}, {418.0f, 275.0f}},
+        {{430.0f, 269.0f}, {269.0f, 280.0f}, {264.0f, 280.0f}, {258.0f, 280.0f}},
+    };
+    static constexpr Anchor kTorsoTargets[4] = {
+        {345.0f, 270.0f}, {350.0f, 265.0f}, {345.0f, 247.0f}, {347.0f, 240.0f}};
+
+    // Feature point inside each 64x64 overlay texture. The right-facing eye and
+    // hand art is blank, so those layers mirror the left drawings.
+    static constexpr Anchor kEyeFeature[4] = {
+        {22.0f, 26.1f}, {22.0f, 26.1f}, {37.2f, 25.3f}, {0.0f, 0.0f}};
+    static constexpr Anchor kHandFeature[4] = {
+        {25.6f, 45.7f}, {25.6f, 45.7f}, {41.8f, 45.5f}, {21.7f, 45.8f}};
+    static constexpr Anchor kVeinFeature[4] = {
+        {21.6f, 25.1f}, {41.6f, 24.3f}, {37.1f, 25.8f}, {31.5f, 49.0f}};
+
+    static constexpr const char* kStateNames[4] = {
+        "chod_lewo", "chod_prawo", "chod_przod", "chod_tyl"};
+    const char* state = kStateNames[row];
+    const bool mirrorEyeHand = row == 1;
+
+    const float pulse =
+        0.88f + 0.12f * std::sin(static_cast<float>(column) * 1.7f);
+
+    const auto toScreen = [&](Anchor cell) {
+        return Vec2{attackRect.x + (cell.x - source.x) * spriteScale,
+                    attackRect.y + (cell.y - source.y) * spriteScale};
+    };
+
+    // Draws the whole 64x64 overlay so `feature` lands exactly on `target`.
+    const auto drawAnchored = [&](const char* effect,
+                                  const char* stateKey,
+                                  bool mirrored,
+                                  Anchor feature,
+                                  float scale,
+                                  Vec2 target,
+                                  float alpha) {
+        char textureKey[64]{};
+        std::snprintf(
+            textureKey, sizeof(textureKey), "hex_overlay_%s_%s", effect, stateKey);
+        const Texture* overlay = assets.getTexture(textureKey);
+        if (overlay == nullptr || !overlay->valid()) {
+            return;
+        }
+
+        const float featureX = mirrored ? 64.0f - feature.x : feature.x;
+        const SDL_FRect dst{
+            target.x - featureX * scale,
+            target.y - feature.y * scale,
+            64.0f * scale,
+            64.0f * scale,
+        };
+
+        const Uint8 alphaByte =
+            static_cast<Uint8>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
+        overlay->setAlphaMod(alphaByte);
+        if (mirrored) {
+            SDL_RenderTextureRotated(renderer_,
+                                     overlay->get(),
+                                     nullptr,
+                                     &dst,
+                                     0.0,
+                                     nullptr,
+                                     SDL_FLIP_HORIZONTAL);
+        } else {
+            overlay->render(renderer_, dst);
+        }
+
+        // Additive glow keeps the curse readable over the baked blue swing arc.
+        overlay->setBlendMode(SDL_BLENDMODE_ADD);
+        overlay->setAlphaMod(static_cast<Uint8>(alphaByte * 35 / 100));
+        if (mirrored) {
+            SDL_RenderTextureRotated(renderer_,
+                                     overlay->get(),
+                                     nullptr,
+                                     &dst,
+                                     0.0,
+                                     nullptr,
+                                     SDL_FLIP_HORIZONTAL);
+        } else {
+            overlay->render(renderer_, dst);
+        }
+        overlay->setBlendMode(SDL_BLENDMODE_BLEND);
+        overlay->setAlphaMod(255);
+    };
+
+    if (bonuses.overlayVeinsActive) {
+        const Anchor target =
+            (row == 3) ? kTorsoTargets[3] : kEyeTargets[row][column];
+        drawAnchored("veins",
+                     state,
+                     false,
+                     kVeinFeature[row],
+                     1.6f,
+                     toScreen(target),
+                     0.82f * pulse);
+    }
+
+    if (bonuses.overlayHandActive) {
+        drawAnchored("hand",
+                     mirrorEyeHand ? "chod_lewo" : state,
+                     mirrorEyeHand,
+                     kHandFeature[row],
+                     1.2f,
+                     toScreen(kHandTargets[row][column]),
+                     0.95f);
+    }
+
+    if (bonuses.overlayEyeActive && row != 3) {
+        drawAnchored("eye",
+                     mirrorEyeHand ? "chod_lewo" : state,
+                     mirrorEyeHand,
+                     kEyeFeature[row],
+                     1.5f,
+                     toScreen(kEyeTargets[row][column]),
+                     0.95f);
+    }
+}
+
 void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
     if (overlay.meleeSlashes != nullptr) {
         for (const auto& slash : *overlay.meleeSlashes) {
@@ -2369,12 +2477,12 @@ void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
 
                 verts[i * 2 + 0] = SDL_Vertex{
                     {center.x + std::cos(a) * innerR, center.y + std::sin(a) * innerR},
-                    {0.85f, 0.90f, 0.96f, 0.0f},
+                    {slash.color.r, slash.color.g, slash.color.b, 0.0f},
                     {0.0f, 0.0f},
                 };
                 verts[i * 2 + 1] = SDL_Vertex{
                     {center.x + std::cos(a) * outerR, center.y + std::sin(a) * outerR},
-                    {0.92f, 0.95f, 1.0f, vAlpha},
+                    {slash.color.r, slash.color.g, slash.color.b, vAlpha},
                     {0.0f, 0.0f},
                 };
             }
@@ -2664,9 +2772,11 @@ void Renderer25D::renderLightingPass(const Room& room,
         return;
     }
 
-    // Subtle deep shadow ambient (~12-16 / 255) instead of pure RGB(0,0,0)
+    const bool echolocationActive = player.hexBonuses().echolocationActive;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 5, 7, 10, 255);
+    SDL_SetRenderDrawColor(
+        renderer_, echolocationActive ? 0 : 5, echolocationActive ? 0 : 7,
+        echolocationActive ? 0 : 10, 255);
     SDL_RenderClear(renderer_);
 
     if (overlay.menuBackground) {
@@ -2711,6 +2821,10 @@ void Renderer25D::renderLightingPass(const Room& room,
                 Room::kTileSize,
                 Room::kTileSize,
             };
+
+            if (echolocationActive) {
+                continue;
+            }
 
             if (isFogTileDiscovered(tx, ty)) {
                 SDL_SetRenderDrawColor(renderer_, 24, 28, 34, 255);
@@ -2762,7 +2876,7 @@ void Renderer25D::renderLightingPass(const Room& room,
     }
 
     // Brief muzzle flash right at barrel when firing pistol
-    if (overlay.bulletTracers != nullptr) {
+    if (!echolocationActive && overlay.bulletTracers != nullptr) {
         for (const auto& tracer : *overlay.bulletTracers) {
             const float ratio =
                 std::clamp(tracer.timer / std::max(0.001f, tracer.duration), 0.0f, 1.0f);

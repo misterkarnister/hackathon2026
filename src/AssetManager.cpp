@@ -272,10 +272,10 @@ bool AssetManager::loadAll() {
     // Player attack sheets are single-image 4x4 grids (rows = directions,
     // columns = frames) exported with an opaque checkerboard instead of alpha,
     // so they are loaded through the background-keying path.
+    // Only the melee swing has a dedicated sheet. Pistol shots keep the normal
+    // weapon-in-hand walk/idle pose, so the gunshot sheet is no longer loaded.
     loadKeyedSpriteSheet("player_knife_swing_sheet",
                          "textures/animation_player_knife_swing.png");
-    loadKeyedSpriteSheet("player_gunshot_sheet",
-                         "textures/animation_player_gunshot.png");
 
     // Enemy animation frames. The common enemy (slimak) has directional walk and
     // attack cycles, while the boss uses one walk cycle and three attack variants.

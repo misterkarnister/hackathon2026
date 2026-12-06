@@ -55,7 +55,6 @@ private:
     void updateGlassTraps(float dt);
     void updateWorldPrompt();
     void updateMusic(float dt);
-    void updateMenuCamera(float dt);
     void render();
 
     void queueGameplayEvent(GameplayEvent event);
@@ -121,7 +120,6 @@ private:
     std::uint32_t rngState_ = 0x9E3779B9u;
 
     Vec2 mouseRenderPos_{640.0f, 360.0f};
-    float menuCameraTime_ = 0.0f;
     bool running_ = false;
 };
 

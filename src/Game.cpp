@@ -137,7 +137,6 @@ bool Game::loadWorldMap() {
     player_.recalculateHexEffects(hexSystem_);
     worldMap_.updateVisitedZones(player_.position());
     renderer25d_.clearFogOfWar();
-    renderer25d_.snapCamera(player_.position());
 
     SDL_SetWindowTitle(window_, "Wszystko ma swoja cene");
     return true;
@@ -241,7 +240,6 @@ void Game::handleEvent(const SDL_Event& event) {
     }
 
     if (ui_.isBlockingGameplay()) {
-        const UiMode modeBefore = ui_.mode();
         ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_, audio_);
         if (const auto selection = ui_.consumeHexSelectionRequest();
             selection.has_value()) {
@@ -257,14 +255,8 @@ void Game::handleEvent(const SDL_Event& event) {
             transformationVfx_.playerPositionWorld = player_.position();
             transformationVfx_.elapsedSeconds = 0.0f;
             player_.setMovementLocked(true);
-            renderer25d_.triggerCameraShake(2.0f, 0.30f);
         }
 
-        // Leaving the title screen hands the camera back to the player so the
-        // help card and gameplay start from the usual viewpoint.
-        if (modeBefore == UiMode::MainMenu && ui_.mode() != UiMode::MainMenu) {
-            renderer25d_.snapCamera(player_.position());
-        }
         Vec2 alarmWavePos{};
         if (ui_.consumeAlarmActivatedWave(alarmWavePos)) {
             noiseRings_.push_back(NoiseRingVfx{alarmWavePos, 920.0f, 1.15f, 1.15f});
@@ -489,12 +481,25 @@ void Game::performMeleeAttack(const ItemInstance& weapon) {
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
     const Vec2 aimDir = player_.aimDirection();
 
+    // Each pact brands the swing with its own colour so the hex feels present
+    // even when several overlays are layered on the body.
+    SDL_FColor slashColor{0.92f, 0.95f, 1.0f, 1.0f};
+    const PlayerHexBonuses& bonuses = player_.hexBonuses();
+    if (bonuses.overlayEyeActive) {
+        slashColor = SDL_FColor{1.00f, 0.16f, 0.14f, 1.0f};
+    } else if (bonuses.overlayVeinsActive) {
+        slashColor = SDL_FColor{0.96f, 0.20f, 0.34f, 1.0f};
+    } else if (bonuses.overlayHandActive) {
+        slashColor = SDL_FColor{1.00f, 0.86f, 0.62f, 1.0f};
+    }
+
     meleeSlashes_.push_back(MeleeSlashVfx{
         attackOrigin,
         player_.aimAngleRadians(),
         weapon.range,
         0.16f,
         0.16f,
+        slashColor,
     });
 
     worldMap_.emitNoise(player_.position(), kMeleeRustleRadius);
@@ -557,8 +562,8 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
-    player_.startAttackAnimation(
-        Player::AttackAnimation::Pistol, player_.aimDirection(), kPistolCooldownSeconds);
+    // Firing no longer plays a dedicated attack sheet; the pistol stays in the
+    // normal walk/idle pose while the shot VFX and damage resolve.
     audio_.playSfx("gunshot", 0.855f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
@@ -818,7 +823,6 @@ void Game::handleKeyPickedUp(const GameplayEvent& event) {
         transientPromptText_ = "[W oddali otwiera sie sluza... slyszysz kroki]";
         transientPromptPos_ = player_.position();
         transientPromptTimer_ = 2.5f;
-        renderer25d_.triggerCameraShake(5.0f, 0.5f);
     }
     onDepartmentKeyPickedUp(event.subjectId);
 }
@@ -1063,39 +1067,6 @@ void Game::updateMusic(float dt) {
     }
 }
 
-void Game::updateMenuCamera(float dt) {
-    menuCameraTime_ += dt;
-    if (renderer_ == nullptr) {
-        return;
-    }
-
-    int viewW = 1280;
-    int viewH = 720;
-    SDL_GetRenderOutputSize(renderer_, &viewW, &viewH);
-
-    const float mapW = static_cast<float>(worldMap_.width()) * Room::kTileSize;
-    const float mapH = static_cast<float>(worldMap_.height()) * Room::kTileSize;
-    if (mapW <= 0.0f || mapH <= 0.0f) {
-        return;
-    }
-
-    // Keep the view inside the map when it is larger than the window; otherwise
-    // stay centred on it. The two slow sines give a continuous, unhurried flyover.
-    const float halfW = static_cast<float>(viewW) * 0.5f;
-    const float halfH = static_cast<float>(viewH) * 0.5f;
-    const float minX = std::min(halfW, mapW * 0.5f);
-    const float maxX = std::max(mapW - halfW, mapW * 0.5f);
-    const float minY = std::min(halfH, mapH * 0.5f);
-    const float maxY = std::max(mapH - halfH, mapH * 0.5f);
-
-    const float t = menuCameraTime_;
-    const float cameraX =
-        (minX + maxX) * 0.5f + std::sin(t * 0.052f) * (maxX - minX) * 0.5f;
-    const float cameraY = (minY + maxY) * 0.5f +
-                          std::sin(t * 0.037f + 1.2f) * (maxY - minY) * 0.5f;
-    renderer25d_.snapCamera(Vec2{cameraX, cameraY});
-}
-
 void Game::update(double deltaSeconds) {
     const float dt = static_cast<float>(deltaSeconds);
 
@@ -1104,7 +1075,7 @@ void Game::update(double deltaSeconds) {
     updateMousePosition();
 
     if (ui_.mode() == UiMode::MainMenu) {
-        updateMenuCamera(dt);
+        renderer25d_.updateCamera(player_.position());
         return;
     }
 
@@ -1115,6 +1086,7 @@ void Game::update(double deltaSeconds) {
     }
 
     if (ui_.isBlockingGameplay()) {
+        renderer25d_.updateCamera(player_.position());
         return;
     }
 
@@ -1173,7 +1145,7 @@ void Game::update(double deltaSeconds) {
     updateSixthSense(dt);
     updateWorldPrompt();
 
-    renderer25d_.updateCamera(player_.position(), mouseRenderPos_, dt);
+    renderer25d_.updateCamera(player_.position());
     player_.updateAim(renderer25d_.screenToWorld(mouseRenderPos_));
 }
 
@@ -1249,7 +1221,6 @@ bool Game::activateTransformationPact() {
     }
     ui_.onHexActivated(player_);
     transformationPactActivated_ = true;
-    renderer25d_.triggerCameraShake(5.5f, 0.55f);
     return true;
 }
 

@@ -24,6 +24,8 @@ struct MeleeSlashVfx {
     float range = 76.0f;
     float timer = 0.0f;
     float duration = 0.16f;
+    // Tint driven by the active hex pact so each curse reads differently.
+    SDL_FColor color{0.92f, 0.95f, 1.0f, 1.0f};
 };
 
 struct BulletTracerVfx {
@@ -100,9 +102,7 @@ public:
     bool init(SDL_Renderer* renderer);
     void shutdown();
 
-    void snapCamera(Vec2 worldPos);
-    void updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float deltaSeconds);
-    void triggerCameraShake(float magnitude, float duration);
+    void updateCamera(Vec2 playerWorldPos);
     void clearFogOfWar();
 
     [[nodiscard]] Vec2 worldToScreen(Vec2 worldPos) const;
@@ -195,6 +195,13 @@ private:
                       const AssetManager& assets,
                       const HexTransformationVfx* transformation);
     void renderCombatWorldVfx(const SceneOverlayState& overlay);
+    void renderMeleePactOverlays(const Player& player,
+                                 const AssetManager& assets,
+                                 const SDL_FRect& attackRect,
+                                 const SDL_FRect& source,
+                                 float spriteScale,
+                                 int faceRow,
+                                 int frameColumn);
     void renderLightingPass(const Room& room,
                             const Player& player,
                             const AssetManager& assets,
@@ -243,11 +250,6 @@ private:
     int lightmapHeight_ = 0;
 
     Vec2 cameraWorld_{0.0f, 0.0f};
-    Vec2 cameraShakeOffset_{0.0f, 0.0f};
-    float cameraShakeMagnitude_ = 0.0f;
-    float cameraShakeDuration_ = 0.0f;
-    float cameraShakeTimer_ = 0.0f;
-    float cameraShakePhase_ = 0.0f;
     int viewportWidth_ = 1280;
     int viewportHeight_ = 720;
 
