@@ -61,6 +61,33 @@ bool Texture::load(SDL_Renderer* renderer, const std::filesystem::path& path) {
     return true;
 }
 
+bool Texture::loadFromSurface(SDL_Renderer* renderer, SDL_Surface* surface) {
+    if (renderer == nullptr || surface == nullptr) {
+        std::fprintf(stderr, "Texture::loadFromSurface requires valid inputs\n");
+        return false;
+    }
+
+    destroy();
+
+    texture_ = SDL_CreateTextureFromSurface(renderer, surface);
+    if (texture_ == nullptr) {
+        std::fprintf(stderr, "SDL_CreateTextureFromSurface failed: %s\n", SDL_GetError());
+        return false;
+    }
+
+    if (!SDL_GetTextureSize(texture_, &width_, &height_)) {
+        std::fprintf(stderr, "SDL_GetTextureSize failed: %s\n", SDL_GetError());
+        destroy();
+        return false;
+    }
+
+    if (!SDL_SetTextureBlendMode(texture_, SDL_BLENDMODE_BLEND)) {
+        std::fprintf(stderr, "Warning: SDL_SetTextureBlendMode failed: %s\n", SDL_GetError());
+    }
+
+    return true;
+}
+
 void Texture::destroy() {
     if (texture_ != nullptr) {
         SDL_DestroyTexture(texture_);
@@ -96,6 +123,15 @@ bool Texture::render(SDL_Renderer* renderer, const SDL_FRect& destination) const
         return false;
     }
     return SDL_RenderTexture(renderer, texture_, nullptr, &destination);
+}
+
+bool Texture::render(SDL_Renderer* renderer,
+                     const SDL_FRect& source,
+                     const SDL_FRect& destination) const {
+    if (renderer == nullptr || texture_ == nullptr) {
+        return false;
+    }
+    return SDL_RenderTexture(renderer, texture_, &source, &destination);
 }
 
 bool Texture::render(SDL_Renderer* renderer, float x, float y) const {

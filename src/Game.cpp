@@ -442,6 +442,8 @@ void Game::performPrimaryAttack() {
 
 void Game::performMeleeAttack(const ItemInstance& weapon) {
     player_.startAttackCooldown(kMeleeCooldownSeconds);
+    player_.startAttackAnimation(
+        Player::AttackAnimation::Melee, player_.aimDirection(), kMeleeCooldownSeconds);
     audio_.playSfx("knife_attack", 0.85f);
 
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
@@ -514,6 +516,8 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
+    player_.startAttackAnimation(
+        Player::AttackAnimation::Pistol, player_.aimDirection(), kPistolCooldownSeconds);
     audio_.playSfx("gunshot", 0.95f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();

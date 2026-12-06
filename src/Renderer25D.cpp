@@ -1926,6 +1926,74 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
                                    12.0f / 255.0f,
                                    150.0f / 255.0f});
 
+    // Attack animations always win over walk/idle so a swing or shot is never
+    // masked by the locomotion cycle. The sheets are 4x4 grids: row = facing
+    // (left, right, front, back) and column = frame.
+    if (player.isAttackAnimating()) {
+        const bool pistol = player.attackAnimation() == Player::AttackAnimation::Pistol;
+        const char* sheetKey = pistol ? "player_gunshot_sheet" : "player_knife_swing_sheet";
+        const Texture* sheet = assets.getTexture(sheetKey);
+        if (sheet != nullptr && sheet->valid()) {
+            int row = 2;
+            switch (player.attackFacing()) {
+            case Player::Facing::Left:
+                row = 0;
+                break;
+            case Player::Facing::Right:
+                row = 1;
+                break;
+            case Player::Facing::Up:
+                row = 3;
+                break;
+            case Player::Facing::Down:
+            default:
+                row = 2;
+                break;
+            }
+            const int column = std::clamp(
+                player.attackAnimationFrame(), 0, Player::kAttackFrameCount - 1);
+
+            const float cellWidth = sheet->width() / 4.0f;
+            const float cellHeight = sheet->height() / 4.0f;
+            SDL_FRect source{static_cast<float>(column) * cellWidth,
+                             static_cast<float>(row) * cellHeight,
+                             cellWidth,
+                             cellHeight};
+            float feetAnchorX = source.x + source.w * 0.5f;
+            if (const std::vector<SpriteSheetFrame>* frames = assets.getSpriteFrames(sheetKey);
+                frames != nullptr &&
+                frames->size() >= static_cast<std::size_t>(4 * Player::kAttackFrameCount)) {
+                const SpriteSheetFrame& frame = (*frames)[static_cast<std::size_t>(row) *
+                                                              Player::kAttackFrameCount +
+                                                          static_cast<std::size_t>(column)];
+                source = frame.source;
+                feetAnchorX = frame.feetAnchorX;
+            }
+
+            // Keep the body at roughly the idle sprite's scale while letting the
+            // weapon extend past the usual silhouette. The frame is cropped to its
+            // content, so offset the destination by where the feet sit inside that
+            // crop instead of assuming the cell centre is the character.
+            constexpr float kAttackScale = 0.27f;
+            constexpr float kAttackFeetOffset = 3.0f;
+            const SDL_FRect attackRect{
+                feetScreen.x - (feetAnchorX - source.x) * kAttackScale,
+                feetScreen.y - kAttackFeetOffset - source.h * kAttackScale,
+                source.w * kAttackScale,
+                source.h * kAttackScale,
+            };
+
+            const float hurt = player.hurtFlashRatio();
+            if (hurt > 0.001f) {
+                const Uint8 tint = static_cast<Uint8>(255.0f - 120.0f * hurt);
+                SDL_SetTextureColorMod(sheet->get(), 255, tint, tint);
+            }
+            sheet->render(renderer_, source, attackRect);
+            SDL_SetTextureColorMod(sheet->get(), 255, 255, 255);
+            return;
+        }
+    }
+
     // Hero walk frames are 64x64 with the tallest body measuring about 56 px. The
     // idle sheets are normalized so the figure fills the 96 px frame, so scale the
     // walk art up by the same amount to keep both the same on-screen size.
