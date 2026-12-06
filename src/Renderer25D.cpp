@@ -20,8 +20,6 @@
 namespace hackathon {
 
 namespace {
-constexpr float kCameraFollowSpeed = 8.5f;
-constexpr float kCameraMaxLookAhead = 46.0f;
 constexpr float kPlayerAuraRadius = 104.0f;
 constexpr float kPlayerCoreGlowRadius = 52.0f;
 
@@ -144,67 +142,22 @@ void Renderer25D::shutdown() {
     renderer_ = nullptr;
 }
 
-void Renderer25D::snapCamera(Vec2 worldPos) {
-    cameraWorld_ = worldPos;
-}
-
 void Renderer25D::clearFogOfWar() {
     std::fill(discoveredFogTiles_.begin(), discoveredFogTiles_.end(), 0);
 }
 
-void Renderer25D::updateCamera(Vec2 playerWorldPos,
-                               Vec2 mouseScreenPos,
-                               float deltaSeconds) {
+void Renderer25D::updateCamera(Vec2 playerWorldPos) {
     if (renderer_ != nullptr) {
         SDL_GetRenderOutputSize(renderer_, &viewportWidth_, &viewportHeight_);
     }
 
-    if (cameraShakeTimer_ > 0.0f) {
-        cameraShakeTimer_ = std::max(0.0f, cameraShakeTimer_ - deltaSeconds);
-        cameraShakePhase_ += deltaSeconds * 47.0f;
-        const float ratio = (cameraShakeDuration_ > 0.0f)
-                                ? (cameraShakeTimer_ / cameraShakeDuration_)
-                                : 0.0f;
-        const float amplitude = cameraShakeMagnitude_ * ratio;
-        cameraShakeOffset_ = Vec2{
-            std::sin(cameraShakePhase_ * 1.7f) * amplitude,
-            std::cos(cameraShakePhase_ * 2.3f) * amplitude,
-        };
-    } else {
-        cameraShakeOffset_ = Vec2{0.0f, 0.0f};
-    }
-
-    const Vec2 screenCenter{
-        static_cast<float>(viewportWidth_) * 0.5f,
-        static_cast<float>(viewportHeight_) * 0.5f,
-    };
-    const Vec2 mouseOffset = mouseScreenPos - screenCenter;
-    const float maxRadius = std::max(1.0f, std::min(screenCenter.x, screenCenter.y));
-    const float factor = std::clamp(mouseOffset.length() / maxRadius, 0.0f, 1.0f);
-    const Vec2 lookAhead =
-        mouseOffset.normalized() * (factor * kCameraMaxLookAhead);
-
-    const Vec2 targetWorld = playerWorldPos + lookAhead;
-    const float alpha = 1.0f - std::exp(-kCameraFollowSpeed * deltaSeconds);
-    cameraWorld_ += (targetWorld - cameraWorld_) * alpha;
-}
-
-void Renderer25D::triggerCameraShake(float magnitude, float duration) {
-    if (magnitude <= 0.0f || duration <= 0.0f) {
-        return;
-    }
-    cameraShakeMagnitude_ = magnitude;
-    cameraShakeDuration_ = duration;
-    cameraShakeTimer_ = duration;
-    cameraShakePhase_ = 0.0f;
+    cameraWorld_ = Vec2{std::round(playerWorldPos.x), std::round(playerWorldPos.y)};
 }
 
 Vec2 Renderer25D::worldToScreen(Vec2 worldPos) const {
     return Vec2{
-        worldPos.x - cameraWorld_.x + cameraShakeOffset_.x +
-            static_cast<float>(viewportWidth_) * 0.5f,
-        worldPos.y - cameraWorld_.y + cameraShakeOffset_.y +
-            static_cast<float>(viewportHeight_) * 0.5f,
+        worldPos.x - cameraWorld_.x + static_cast<float>(viewportWidth_) * 0.5f,
+        worldPos.y - cameraWorld_.y + static_cast<float>(viewportHeight_) * 0.5f,
     };
 }
 
@@ -2664,9 +2617,11 @@ void Renderer25D::renderLightingPass(const Room& room,
         return;
     }
 
-    // Subtle deep shadow ambient (~12-16 / 255) instead of pure RGB(0,0,0)
+    const bool echolocationActive = player.hexBonuses().echolocationActive;
     SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(renderer_, 5, 7, 10, 255);
+    SDL_SetRenderDrawColor(
+        renderer_, echolocationActive ? 0 : 5, echolocationActive ? 0 : 7,
+        echolocationActive ? 0 : 10, 255);
     SDL_RenderClear(renderer_);
 
     if (overlay.menuBackground) {
@@ -2711,6 +2666,10 @@ void Renderer25D::renderLightingPass(const Room& room,
                 Room::kTileSize,
                 Room::kTileSize,
             };
+
+            if (echolocationActive) {
+                continue;
+            }
 
             if (isFogTileDiscovered(tx, ty)) {
                 SDL_SetRenderDrawColor(renderer_, 24, 28, 34, 255);
@@ -2762,7 +2721,7 @@ void Renderer25D::renderLightingPass(const Room& room,
     }
 
     // Brief muzzle flash right at barrel when firing pistol
-    if (overlay.bulletTracers != nullptr) {
+    if (!echolocationActive && overlay.bulletTracers != nullptr) {
         for (const auto& tracer : *overlay.bulletTracers) {
             const float ratio =
                 std::clamp(tracer.timer / std::max(0.001f, tracer.duration), 0.0f, 1.0f);

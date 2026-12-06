@@ -100,9 +100,7 @@ public:
     bool init(SDL_Renderer* renderer);
     void shutdown();
 
-    void snapCamera(Vec2 worldPos);
-    void updateCamera(Vec2 playerWorldPos, Vec2 mouseScreenPos, float deltaSeconds);
-    void triggerCameraShake(float magnitude, float duration);
+    void updateCamera(Vec2 playerWorldPos);
     void clearFogOfWar();
 
     [[nodiscard]] Vec2 worldToScreen(Vec2 worldPos) const;
@@ -243,11 +241,6 @@ private:
     int lightmapHeight_ = 0;
 
     Vec2 cameraWorld_{0.0f, 0.0f};
-    Vec2 cameraShakeOffset_{0.0f, 0.0f};
-    float cameraShakeMagnitude_ = 0.0f;
-    float cameraShakeDuration_ = 0.0f;
-    float cameraShakeTimer_ = 0.0f;
-    float cameraShakePhase_ = 0.0f;
     int viewportWidth_ = 1280;
     int viewportHeight_ = 720;
 
