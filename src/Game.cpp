@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -11,6 +12,12 @@
 namespace hackathon {
 
 namespace {
+// Per-frame durations for the pact transformation. The build-up is quick, the
+// culmination holds, and a short afterglow lets the energy dissipate before the
+// player regains control.
+constexpr std::array<float, 4> kHexTransformationFrameDurations{
+    0.30f, 0.22f, 0.22f, 0.60f};
+constexpr float kHexTransformationAfterglowDuration = 0.30f;
 constexpr float kItemPickupRadius = 52.0f;
 constexpr float kNotePickupRadius = 52.0f;
 constexpr float kPosterInteractRadius = 96.0f;
@@ -147,6 +154,12 @@ void Game::restartRun() {
     noiseRings_.clear();
     sixthSensePulses_.clear();
     echolocationPulses_.clear();
+    transformationVfx_ = HexTransformationVfx{};
+    transformationHexId_.clear();
+    transformationAltar_ = nullptr;
+    transformationAltarPosition_ = Vec2{};
+    transformationPactActivated_ = false;
+    player_.setMovementLocked(false);
     echolocationTimer_ = 0.0f;
     echolocationActiveLast_ = false;
     sixthSenseSoundCooldown_ = 0.0f;
@@ -230,6 +243,23 @@ void Game::handleEvent(const SDL_Event& event) {
     if (ui_.isBlockingGameplay()) {
         const UiMode modeBefore = ui_.mode();
         ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_, audio_);
+        if (const auto selection = ui_.consumeHexSelectionRequest();
+            selection.has_value()) {
+            transformationVfx_ = HexTransformationVfx{true, 1};
+            transformationVfx_.frameElapsedSeconds = 0.0f;
+            transformationVfx_.afterglow = false;
+            transformationVfx_.afterglowProgress = 0.0f;
+            transformationHexId_ = selection->hexId;
+            transformationAltar_ = selection->altar;
+            transformationAltarPosition_ = selection->altarPosition;
+            transformationPactActivated_ = false;
+            transformationVfx_.altarPositionWorld = selection->altarPosition;
+            transformationVfx_.playerPositionWorld = player_.position();
+            transformationVfx_.elapsedSeconds = 0.0f;
+            player_.setMovementLocked(true);
+            renderer25d_.triggerCameraShake(2.0f, 0.30f);
+        }
+
         // Leaving the title screen hands the camera back to the player so the
         // help card and gameplay start from the usual viewpoint.
         if (modeBefore == UiMode::MainMenu && ui_.mode() != UiMode::MainMenu) {
@@ -250,6 +280,10 @@ void Game::handleEvent(const SDL_Event& event) {
             restartRun();
             return;
         }
+        return;
+    }
+
+    if (transformationVfx_.active) {
         return;
     }
 
@@ -1083,6 +1117,7 @@ void Game::update(double deltaSeconds) {
     }
 
     updateVfx(dt);
+    updateHexTransformation(dt);
 
     const bool* keyboardState = SDL_GetKeyboardState(nullptr);
     player_.handleInput(keyboardState);
@@ -1140,6 +1175,96 @@ void Game::update(double deltaSeconds) {
     player_.updateAim(renderer25d_.screenToWorld(mouseRenderPos_));
 }
 
+void Game::updateHexTransformation(float dt) {
+    if (!transformationVfx_.active) {
+        return;
+    }
+
+    const float step = std::max(0.0f, dt);
+    transformationVfx_.elapsedSeconds += step;
+    transformationVfx_.frameElapsedSeconds += step;
+
+    if (transformationVfx_.afterglow) {
+        transformationVfx_.afterglowProgress += step / kHexTransformationAfterglowDuration;
+        if (transformationVfx_.afterglowProgress >= 1.0f) {
+            finishHexTransformation();
+        }
+        return;
+    }
+
+    // Walk through the ritual frames using the per-frame duration table so the
+    // build-up and the culmination can breathe at different speeds.
+    while (transformationVfx_.frame < 4) {
+        const float frameDuration =
+            kHexTransformationFrameDurations[static_cast<std::size_t>(
+                transformationVfx_.frame - 1)];
+        if (transformationVfx_.frameElapsedSeconds < frameDuration) {
+            return;
+        }
+        transformationVfx_.frameElapsedSeconds -= frameDuration;
+        ++transformationVfx_.frame;
+        if (transformationVfx_.frame == 4 && !transformationPactActivated_ &&
+            !activateTransformationPact()) {
+            finishHexTransformation();
+            return;
+        }
+    }
+
+    // The final frame holds for its full duration, then dissolves into the
+    // afterglow instead of cutting straight back to gameplay.
+    if (transformationVfx_.frameElapsedSeconds >=
+        kHexTransformationFrameDurations[3]) {
+        transformationVfx_.frameElapsedSeconds -=
+            kHexTransformationFrameDurations[3];
+        transformationVfx_.afterglow = true;
+        transformationVfx_.afterglowProgress = 0.0f;
+    }
+}
+
+bool Game::activateTransformationPact() {
+    if (!hexSystem_.activateHex(transformationHexId_)) {
+        std::fprintf(stderr,
+                     "[Game] Could not activate pact '%s' during its transformation.\n",
+                     transformationHexId_.c_str());
+        if (transformationAltar_ != nullptr) {
+            transformationAltar_->used = false;
+        }
+        transientPromptText_ = "[PAKT NIEDOSTEPNY]";
+        transientPromptPos_ = player_.position();
+        transientPromptTimer_ = 1.8f;
+        return false;
+    }
+
+    player_.recalculateHexEffects(hexSystem_);
+    std::vector<ItemInstance> overflow = player_.inventory().takeOverflowItems();
+    for (std::size_t i = 0; i < overflow.size(); ++i) {
+        const float ox =
+            (i % 2 == 0 ? -1.0f : 1.0f) *
+            (24.0f + 10.0f * static_cast<float>(i / 2));
+        const float oy = 26.0f + 7.0f * static_cast<float>(i);
+        worldMap_.spawnGroundItem(
+            transformationAltarPosition_ + Vec2{ox, oy}, overflow[i]);
+    }
+    ui_.onHexActivated(player_);
+    transformationPactActivated_ = true;
+    renderer25d_.triggerCameraShake(5.5f, 0.55f);
+    return true;
+}
+
+void Game::finishHexTransformation() {
+    player_.setMovementLocked(false);
+    transformationVfx_.active = false;
+    transformationVfx_.frame = 1;
+    transformationVfx_.elapsedSeconds = 0.0f;
+    transformationVfx_.frameElapsedSeconds = 0.0f;
+    transformationVfx_.afterglow = false;
+    transformationVfx_.afterglowProgress = 0.0f;
+    transformationHexId_.clear();
+    transformationAltar_ = nullptr;
+    transformationAltarPosition_ = Vec2{};
+    transformationPactActivated_ = false;
+}
+
 void Game::render() {
     const bool mainMenu = ui_.mode() == UiMode::MainMenu;
     const SceneOverlayState overlay{
@@ -1152,6 +1277,7 @@ void Game::render() {
             ? &(*activeWorldPrompt_)
             : nullptr,
         ui_.isBlockingGameplay(),
+        transformationVfx_.active ? &transformationVfx_ : nullptr,
         mainMenu,
     };
 

@@ -35,6 +35,7 @@ public:
 
     void reset();
     void setPosition(Vec2 feetWorldPos);
+    void setMovementLocked(bool locked);
     void handleInput(const bool* keyboardState);
     void updateAim(Vec2 mouseWorldPos);
     void update(float deltaSeconds, const Room& room);
@@ -98,6 +99,7 @@ private:
     float pistolReloadTimer_ = 0.0f;
     float pistolReloadDuration_ = 0.0f;
     bool meleeWearToggle_ = false;
+    bool movementLocked_ = false;
     bool isWalking_ = false;
     Facing facing_ = Facing::Down;
     int walkFrame_ = 0;

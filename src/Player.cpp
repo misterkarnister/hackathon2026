@@ -26,6 +26,7 @@ void Player::reset() {
     pistolReloadTimer_ = 0.0f;
     pistolReloadDuration_ = 0.0f;
     meleeWearToggle_ = false;
+    movementLocked_ = false;
     isWalking_ = false;
     facing_ = Facing::Down;
     walkFrame_ = 0;
@@ -44,8 +45,19 @@ void Player::setPosition(Vec2 feetWorldPos) {
     knockbackVelocity_ = {0.0f, 0.0f};
 }
 
+void Player::setMovementLocked(bool locked) {
+    movementLocked_ = locked;
+    if (locked) {
+        moveDirection_ = {0.0f, 0.0f};
+        knockbackVelocity_ = {0.0f, 0.0f};
+        isWalking_ = false;
+        walkFrame_ = 0;
+        walkAnimTimer_ = 0.0f;
+    }
+}
+
 void Player::handleInput(const bool* keyboardState) {
-    if (keyboardState == nullptr || !isAlive()) {
+    if (keyboardState == nullptr || !isAlive() || movementLocked_) {
         moveDirection_ = {0.0f, 0.0f};
         return;
     }
@@ -97,6 +109,15 @@ void Player::update(float deltaSeconds, const Room& room) {
         if (attackAnimationTimer_ <= 0.0f) {
             attackAnimation_ = AttackAnimation::None;
         }
+    }
+
+    if (movementLocked_) {
+        moveDirection_ = {0.0f, 0.0f};
+        knockbackVelocity_ = {0.0f, 0.0f};
+        isWalking_ = false;
+        walkFrame_ = 0;
+        walkAnimTimer_ = 0.0f;
+        return;
     }
 
     if (knockbackVelocity_.lengthSquared() > 1.0f) {
@@ -188,6 +209,12 @@ void Player::recalculateHexEffects(const HexSystem& hexSystem) {
             bonuses.echolocationActive || deal->echolocationActive;
         bonuses.sixthSenseThroughWalls =
             bonuses.sixthSenseThroughWalls || deal->sixthSenseThroughWalls;
+        bonuses.overlayEyeActive =
+            bonuses.overlayEyeActive || hexId == "utracone_oko";
+        bonuses.overlayHandActive =
+            bonuses.overlayHandActive || hexId == "zmiazdzona_dlon";
+        bonuses.overlayVeinsActive =
+            bonuses.overlayVeinsActive || hexId == "wypalone_zyly";
         inventorySlotsDelta += deal->inventorySlotsDelta;
     }
 
@@ -284,8 +311,10 @@ void Player::takeDamage(float amount, Vec2 knockbackVelocity, const Room& room) 
     }
     senses_.health = std::max(0.0f, senses_.health - amount);
     hurtFlashTimer_ = kHurtFlashDuration;
-    knockbackVelocity_ = knockbackVelocity;
-    applyStepWithSliding(knockbackVelocity * 0.03f, room);
+    if (!movementLocked_) {
+        knockbackVelocity_ = knockbackVelocity;
+        applyStepWithSliding(knockbackVelocity * 0.03f, room);
+    }
 }
 
 float Player::hurtFlashRatio() const {

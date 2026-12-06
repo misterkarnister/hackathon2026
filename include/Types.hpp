@@ -89,6 +89,9 @@ struct PlayerHexBonuses {
     bool glassImmune = false;
     bool sixthSenseThroughWalls = false;
     bool echolocationActive = false;
+    bool overlayEyeActive = false;
+    bool overlayHandActive = false;
+    bool overlayVeinsActive = false;
 };
 
 } // namespace hackathon

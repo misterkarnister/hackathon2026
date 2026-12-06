@@ -97,8 +97,8 @@ item 5 16 knife
 item 7 18 pistol 6
 item  28 20 ammo 6
 
-# Armory (Unlocked by Keypad 4729) - First Melee Weapon + Ward Key
-item 18 29 melee_pipe 10
+# Armory (Unlocked by Keypad 4729) - Knife + Ward Key
+item 18 29 knife
 item 23 29 key klucz_oddzial Klucz do Oddzialu
 item 17 31 ammo 8
 
@@ -176,7 +176,6 @@ decal 25 13 papers -22 1.05
 decal 22 21 glass 30 1.0
 decal 24 15 glass -10 1.05
 decal 29 18 glass 15 1.0
-decal 20 23 glass -25 1.0
 decal 30 17 blood_drag 0 1.1
 decal 32 17 blood_drag 0 1.15
 decal 28 11 wall_blood 0 1.0

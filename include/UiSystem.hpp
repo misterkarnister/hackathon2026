@@ -22,6 +22,12 @@ class Notebook;
 class Player;
 class Room;
 
+struct HexSelectionRequest {
+    InteractiveObject* altar = nullptr;
+    std::string hexId;
+    Vec2 altarPosition{};
+};
+
 enum class UiMode : std::uint8_t {
     None = 0,
     MainMenu,
@@ -70,6 +76,8 @@ public:
     [[nodiscard]] bool consumeRestartRequest();
     [[nodiscard]] bool consumeQuitRequest();
     [[nodiscard]] bool consumeAlarmActivatedWave(Vec2& outOrigin);
+    [[nodiscard]] std::optional<HexSelectionRequest> consumeHexSelectionRequest();
+    void onHexActivated(const Player& player);
 
     void handleEvent(const SDL_Event& event,
                      SDL_Renderer* renderer,
@@ -111,8 +119,6 @@ private:
     void handleHexAltarClick(Vec2 mousePos,
                              int viewW,
                              int viewH,
-                             Player& player,
-                             Room& worldMap,
                              HexSystem& hexSystem,
                              AudioManager& audio);
     void handleKeypadClick(Vec2 mousePos,
@@ -217,6 +223,7 @@ private:
     bool quitRequested_ = false;
     bool alarmWavePending_ = false;
     Vec2 alarmWaveOrigin_{};
+    std::optional<HexSelectionRequest> hexSelectionRequest_;
 
     float uiPulseTime_ = 0.0f;
     std::array<std::optional<ItemInstance>, kChestCapacity> chestSlots_{};

@@ -13,6 +13,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <numbers>
 #include <sstream>
 
@@ -1922,7 +1923,9 @@ void Renderer25D::renderEnemy(const Enemy& enemy, const AssetManager& assets) {
     }
 }
 
-void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets) {
+void Renderer25D::renderPlayer(const Player& player,
+                               const AssetManager& assets,
+                               const HexTransformationVfx* transformation) {
     const Vec2 feetScreen = worldToScreen(player.position());
 
     renderEllipseShadow(Vec2{feetScreen.x, feetScreen.y - 2.0f},
@@ -2047,12 +2050,200 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
     }
 
     const bool walking = player.isWalking();
+    const char* overlayState = "idle";
+    switch (player.facing()) {
+    case Player::Facing::Up:
+        overlayState = "chod_tyl";
+        break;
+    case Player::Facing::Left:
+        overlayState = "chod_lewo";
+        break;
+    case Player::Facing::Right:
+        overlayState = "chod_prawo";
+        break;
+    case Player::Facing::Down:
+    default:
+        overlayState = walking ? "chod_przod" : "idle";
+        break;
+    }
+
+    const auto drawPactOverlays = [&](const SDL_FRect& destination,
+                                      const char* state,
+                                      float alpha = 1.0f) {
+        // The right-facing eye and hand art was exported blank, so those layers
+        // are mirrored from the left drawings; the veins art exists on the right.
+        const bool mirrorEyeHand = std::strcmp(state, "chod_prawo") == 0;
+
+        // Per-pose vertical nudges measured against the sprite art. The left and
+        // right eye sit a few pixels too low in the source, and the idle front
+        // eye a few pixels too high.
+        float offsetY = 0.0f;
+        if (std::strcmp(state, "chod_lewo") == 0 ||
+            std::strcmp(state, "chod_prawo") == 0) {
+            offsetY = walking ? -5.0f : -8.0f;
+        } else if (std::strcmp(state, "idle") == 0) {
+            offsetY = 4.0f;
+        }
+
+        const auto drawOverlay = [&](const char* effect,
+                                     bool active,
+                                     const char* stateKey,
+                                     bool mirrored) {
+            if (!active) {
+                return;
+            }
+            char textureKey[64]{};
+            std::snprintf(
+                textureKey, sizeof(textureKey), "hex_overlay_%s_%s", effect, stateKey);
+            const Texture* overlay = assets.getTexture(textureKey);
+            if (overlay == nullptr || !overlay->valid()) {
+                return;
+            }
+            SDL_FRect dst = destination;
+            dst.y += offsetY;
+            const Uint8 a =
+                static_cast<Uint8>(std::clamp(alpha * 255.0f, 0.0f, 255.0f));
+            if (a < 255) {
+                overlay->setAlphaMod(a);
+            }
+            if (mirrored) {
+                overlay->renderRotated(
+                    renderer_, dst, 0.0, nullptr, SDL_FLIP_HORIZONTAL);
+            } else {
+                overlay->render(renderer_, dst);
+            }
+            if (a < 255) {
+                overlay->setAlphaMod(255);
+            }
+        };
+
+        const PlayerHexBonuses& bonuses = player.hexBonuses();
+        drawOverlay("veins", bonuses.overlayVeinsActive, state, false);
+        drawOverlay("hand",
+                    bonuses.overlayHandActive,
+                    mirrorEyeHand ? "chod_lewo" : state,
+                    mirrorEyeHand);
+        drawOverlay("eye",
+                    bonuses.overlayEyeActive,
+                    mirrorEyeHand ? "chod_lewo" : state,
+                    mirrorEyeHand);
+    };
+
+    if (transformation != nullptr && transformation->active) {
+        const int frame = std::clamp(transformation->frame, 1, 4);
+        const bool afterglow = transformation->afterglow;
+        const float afterglowT =
+            std::clamp(transformation->afterglowProgress, 0.0f, 1.0f);
+        const bool entranceFade =
+            frame == 1 && !afterglow && transformation->frameElapsedSeconds < 0.14f;
+
+        // Draws the normal idle body so the ritual can dissolve into it at the
+        // start (entrance) and at the end (afterglow) instead of popping.
+        const auto drawIdleBody = [&]() {
+            const char* idlePrefix = "player_idle";
+            if (const ItemInstance* equipped = player.inventory().equippedItem();
+                equipped != nullptr) {
+                if (equipped->type == ItemType::Pistol) {
+                    idlePrefix = "player_idle_pistol";
+                } else if (equipped->type == ItemType::MeleeWeapon) {
+                    idlePrefix = "player_idle_knife";
+                }
+            }
+            char idleKey[48]{};
+            std::snprintf(
+                idleKey, sizeof(idleKey), "%s_%s", idlePrefix, directionKey);
+            const Texture* idle = assets.getTexture(idleKey);
+            if (idle == nullptr || !idle->valid()) {
+                std::snprintf(idleKey, sizeof(idleKey), "player_idle_%s", directionKey);
+                idle = assets.getTexture(idleKey);
+            }
+            if (idle != nullptr && idle->valid()) {
+                idle->render(renderer_, idleSpriteRect);
+            }
+        };
+
+        if (entranceFade || afterglow) {
+            drawIdleBody();
+        }
+
+        float bodyAlpha = 1.0f;
+        if (entranceFade) {
+            bodyAlpha = std::clamp(
+                transformation->frameElapsedSeconds / 0.14f, 0.0f, 1.0f);
+        } else if (afterglow) {
+            bodyAlpha = 1.0f - afterglowT;
+        }
+
+        char transformKey[64]{};
+        std::snprintf(transformKey,
+                      sizeof(transformKey),
+                      "hex_transform_%s_%d",
+                      directionKey,
+                      frame);
+        if (const Texture* transform = assets.getTexture(transformKey);
+            transform != nullptr && transform->valid() && bodyAlpha > 0.001f) {
+            const Uint8 a =
+                static_cast<Uint8>(std::clamp(bodyAlpha * 255.0f, 0.0f, 255.0f));
+            if (a < 255) {
+                transform->setAlphaMod(a);
+            }
+            transform->render(renderer_, walkSpriteRect);
+            if (a < 255) {
+                transform->setAlphaMod(255);
+            }
+        }
+
+        // Energy overlay: follows the ritual frames, then lingers on frame 3 and
+        // fades during the afterglow so the culmination keeps glowing.
+        const int overlayFrame = afterglow ? 3 : frame;
+        char transformOverlayKey[48]{};
+        std::snprintf(transformOverlayKey,
+                      sizeof(transformOverlayKey),
+                      "hex_transform_overlay_%d",
+                      overlayFrame);
+        if (const Texture* overlay = assets.getTexture(transformOverlayKey);
+            overlay != nullptr && overlay->valid()) {
+            float overlayAlpha = 1.0f;
+            if (afterglow) {
+                overlayAlpha = 1.0f - afterglowT;
+            } else if (frame == 4) {
+                overlayAlpha = std::clamp(
+                    transformation->frameElapsedSeconds / 0.22f, 0.0f, 1.0f);
+            }
+            if (overlayAlpha > 0.001f) {
+                const Uint8 a = static_cast<Uint8>(
+                    std::clamp(overlayAlpha * 255.0f, 0.0f, 255.0f));
+                if (a < 255) {
+                    overlay->setAlphaMod(a);
+                }
+                overlay->render(renderer_, walkSpriteRect);
+                if (a < 255) {
+                    overlay->setAlphaMod(255);
+                }
+            }
+        }
+
+        // The pact prosthetics fade in on the climax and stay for the afterglow.
+        // During the afterglow the body is the idle pose, so anchor them there.
+        if (frame >= 4) {
+            float pactAlpha = 1.0f;
+            if (!afterglow) {
+                pactAlpha = std::clamp(
+                    transformation->frameElapsedSeconds / 0.25f, 0.0f, 1.0f);
+            }
+            drawPactOverlays(afterglow ? idleSpriteRect : walkSpriteRect,
+                             overlayState,
+                             pactAlpha);
+        }
+        return;
+    }
+
     const int frame = walking
                           ? std::clamp(player.walkFrame(), 0, Player::kWalkFrameCount - 1) + 1
                           : 1;
 
-    // The equipped weapon decides which character sheet is shown. There is no
-    // dedicated pipe art, so every melee weapon uses the knife set. While standing
+    // The equipped weapon decides which character sheet is shown. Every melee
+    // weapon uses the dedicated knife set. While standing
     // still we use the dedicated idle pose for the current facing direction.
     const char* walkPrefix = "player_walk";
     const char* idlePrefix = "player_idle";
@@ -2110,6 +2301,7 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         }
         tex->render(renderer_, usingIdlePose ? idleSpriteRect : walkSpriteRect);
         SDL_SetTextureColorMod(tex->get(), 255, 255, 255);
+        drawPactOverlays(usingIdlePose ? idleSpriteRect : walkSpriteRect, overlayState);
         return;
     }
 
@@ -2151,6 +2343,7 @@ void Renderer25D::renderPlayer(const Player& player, const AssetManager& assets)
         SDL_SetRenderDrawColor(renderer_, 250, 232, 165, 255);
         SDL_RenderFillRect(renderer_, &lampRect);
     }
+    drawPactOverlays(walkSpriteRect, overlayState);
 }
 
 void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
@@ -2218,6 +2411,7 @@ void Renderer25D::renderCombatWorldVfx(const SceneOverlayState& overlay) {
             SDL_RenderLine(renderer_, a.x, a.y, b.x, b.y);
         }
     }
+
 }
 
 void Renderer25D::renderProceduralRadialGlow(Vec2 center,
@@ -2710,6 +2904,43 @@ void Renderer25D::renderPostEffectsPass(const Player& player,
     const float viewW = static_cast<float>(viewportWidth_);
     const float viewH = static_cast<float>(viewportHeight_);
 
+    if (overlay.transformation != nullptr && overlay.transformation->active) {
+        const HexTransformationVfx& ritual = *overlay.transformation;
+        const Vec2 start = worldToScreen(ritual.altarPositionWorld);
+        const Vec2 end = worldToScreen(ritual.playerPositionWorld);
+        const Vec2 direction = end - start;
+        const Vec2 perpendicular{-direction.y, direction.x};
+        const Vec2 normal = perpendicular.normalized();
+        constexpr int kParticleCount = 8;
+        constexpr float kParticleFlightSeconds = 0.70f;
+        constexpr float kParticleSpacingSeconds = 0.045f;
+
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        for (int i = 0; i < kParticleCount; ++i) {
+            const float delay = static_cast<float>(i) * kParticleSpacingSeconds;
+            const float progress = std::clamp(
+                (ritual.elapsedSeconds - delay) / kParticleFlightSeconds, 0.0f, 1.0f);
+            if (ritual.elapsedSeconds < delay || progress >= 1.0f) {
+                continue;
+            }
+
+            const float arc = std::sin(progress * std::numbers::pi_v<float>) *
+                              (5.0f + static_cast<float>(i % 3) * 2.0f);
+            const Vec2 position = start + direction * progress + normal * arc;
+            const float fade = std::sin(progress * std::numbers::pi_v<float>);
+            const Uint8 alpha = static_cast<Uint8>(fade * 230.0f);
+            const float size = 2.0f + static_cast<float>(i % 3);
+            const SDL_FRect particle{
+                position.x - size * 0.5f,
+                position.y - size * 0.5f,
+                size,
+                size,
+            };
+            SDL_SetRenderDrawColor(renderer_, 255, 44, 58, alpha);
+            SDL_RenderFillRect(renderer_, &particle);
+        }
+    }
+
     // Visceral blood vignette when hit (replaces HUD health bar during live gameplay)
     const float hpRatio = std::clamp(
         player.senses().health / std::max(1.0f, player.senses().maxHealth), 0.0f, 1.0f);
@@ -2723,6 +2954,33 @@ void Renderer25D::renderPostEffectsPass(const Player& player,
         SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(renderer_, 175, 16, 24, redAlpha);
         SDL_RenderFillRect(renderer_, &screenRect);
+    }
+
+    if (overlay.transformation != nullptr && overlay.transformation->active) {
+        const float elapsed = overlay.transformation->elapsedSeconds;
+        // The band flash peaks when the final frame lands instead of expiring
+        // before the culmination; a faint pre-roll glow keeps the build-up alive.
+        constexpr float kCulminationSeconds = 0.74f;
+        const float flash = elapsed >= kCulminationSeconds
+                                ? std::exp(-(elapsed - kCulminationSeconds) * 3.2f)
+                                : 0.30f * std::exp(-elapsed * 5.0f);
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+        for (int band = 0; band < 8; ++band) {
+            const float inset = static_cast<float>(band) * 18.0f;
+            const float bandAlpha =
+                flash * (64.0f - static_cast<float>(band) * 5.0f);
+            const Uint8 alpha = static_cast<Uint8>(std::clamp(bandAlpha, 0.0f, 255.0f));
+            const SDL_FRect edges[]{
+                {0.0f, inset, viewW, 18.0f},
+                {0.0f, viewH - inset - 18.0f, viewW, 18.0f},
+                {inset, 0.0f, 18.0f, viewH},
+                {viewW - inset - 18.0f, 0.0f, 18.0f, viewH},
+            };
+            SDL_SetRenderDrawColor(renderer_, 124, 8, 18, alpha);
+            for (const SDL_FRect& edge : edges) {
+                SDL_RenderFillRect(renderer_, &edge);
+            }
+        }
     }
 
     // Minimal diegetic world-anchored interaction tag right over the nearby object
@@ -2916,7 +3174,7 @@ void Renderer25D::renderScene(const Room& room,
                 }
                 break;
             case RenderKind::Player:
-                renderPlayer(player, assets);
+                renderPlayer(player, assets, overlay.transformation);
                 break;
         }
     }

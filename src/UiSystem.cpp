@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace hackathon {
@@ -179,6 +180,7 @@ void UiSystem::resetForNewRun(bool showIntro) {
     restartRequested_ = false;
     quitRequested_ = false;
     alarmWavePending_ = false;
+    hexSelectionRequest_.reset();
     for (auto& slotOpt : chestSlots_) {
         slotOpt.reset();
     }
@@ -307,6 +309,17 @@ bool UiSystem::consumeAlarmActivatedWave(Vec2& outOrigin) {
     outOrigin = alarmWaveOrigin_;
     alarmWavePending_ = false;
     return true;
+}
+
+std::optional<HexSelectionRequest> UiSystem::consumeHexSelectionRequest() {
+    std::optional<HexSelectionRequest> request = std::move(hexSelectionRequest_);
+    hexSelectionRequest_.reset();
+    return request;
+}
+
+void UiSystem::onHexActivated(const Player& player) {
+    selectedInvSlot_ = std::min(
+        selectedInvSlot_, player.inventory().capacity() - 1);
 }
 
 void UiSystem::closeAll() {
@@ -629,8 +642,7 @@ void UiSystem::handleEvent(const SDL_Event& event,
                 handleChestClick(clickPos, viewW, viewH, player, audio);
                 break;
             case UiMode::HexAltar:
-                handleHexAltarClick(
-                    clickPos, viewW, viewH, player, worldMap, hexSystem, audio);
+                handleHexAltarClick(clickPos, viewW, viewH, hexSystem, audio);
                 break;
             case UiMode::KeypadPuzzle:
                 handleKeypadClick(clickPos, viewW, viewH, worldMap, audio);
@@ -856,8 +868,6 @@ void UiSystem::handleChestClick(Vec2 mousePos,
 void UiSystem::handleHexAltarClick(Vec2 mousePos,
                                    int viewW,
                                    int viewH,
-                                   Player& player,
-                                   Room& worldMap,
                                    HexSystem& hexSystem,
                                    AudioManager& audio) {
     const SDL_FRect panel = computeCompactModalRect(viewW, viewH, 740.0f, 380.0f);
@@ -873,32 +883,15 @@ void UiSystem::handleHexAltarClick(Vec2 mousePos,
 
     if (pointInRect(mousePos, acceptBtn) && activeAltar_ != nullptr &&
         !activeAltar_->used) {
-        const Vec2 altarPos = activeAltar_->position;
-        if (hexSystem.activateHex(activeAltar_->linkedHexId)) {
-            player.recalculateHexEffects(hexSystem);
-
-            // A shrinking backpack (Pakt Zmiazdzonej Dloni) drops the surplus
-            // beneath the altar instead of silently destroying it.
-            std::vector<ItemInstance> overflow =
-                player.inventory().takeOverflowItems();
-            for (std::size_t i = 0; i < overflow.size(); ++i) {
-                const float ox =
-                    (i % 2 == 0 ? -1.0f : 1.0f) *
-                    (24.0f + 10.0f * static_cast<float>(i / 2));
-                const float oy = 26.0f + 7.0f * static_cast<float>(i);
-                worldMap.spawnGroundItem(altarPos + Vec2{ox, oy}, overflow[i]);
-            }
-            selectedInvSlot_ = std::min(
-                selectedInvSlot_, player.inventory().capacity() - 1);
-
+        if (hexSystem.findDeal(activeAltar_->linkedHexId) != nullptr &&
+            !hexSystem.isHexActive(activeAltar_->linkedHexId)) {
+            hexSelectionRequest_ = HexSelectionRequest{
+                activeAltar_, activeAltar_->linkedHexId, activeAltar_->position};
             audio.playSfx("hex", 0.90f);
             audio.playSfx("hex_accepted", 0.90f);
-            activeAltar_->used = true;
-            closeAll();
-        } else {
-            activeAltar_->used = true;
-            closeAll();
         }
+        activeAltar_->used = true;
+        closeAll();
     }
 }
 
