@@ -96,7 +96,6 @@ private:
     std::vector<SixthSensePulseVfx> sixthSensePulses_;
     std::vector<EcholocationPulseVfx> echolocationPulses_;
     HexTransformationVfx transformationVfx_{};
-    float transformationFrameTimer_ = 0.0f;
     std::string transformationHexId_;
     InteractiveObject* transformationAltar_ = nullptr;
     Vec2 transformationAltarPosition_{};

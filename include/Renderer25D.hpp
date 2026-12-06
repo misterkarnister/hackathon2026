@@ -60,6 +60,13 @@ struct HexTransformationVfx {
     Vec2 altarPositionWorld{};
     Vec2 playerPositionWorld{};
     float elapsedSeconds = 0.0f;
+    // Time spent inside the current frame. Used to fade the entrance and the
+    // culmination overlay independently of the frame index.
+    float frameElapsedSeconds = 0.0f;
+    // After the final frame holds, the ritual dissolves back into the idle pose
+    // while the energy overlay lingers and fades out.
+    bool afterglow = false;
+    float afterglowProgress = 0.0f;
 };
 
 struct WorldPrompt {
