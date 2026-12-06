@@ -11,6 +11,7 @@
 namespace hackathon {
 
 namespace {
+constexpr float kHexTransformationFrameDuration = 0.30f;
 constexpr float kItemPickupRadius = 52.0f;
 constexpr float kNotePickupRadius = 52.0f;
 constexpr float kPosterInteractRadius = 96.0f;
@@ -147,6 +148,13 @@ void Game::restartRun() {
     noiseRings_.clear();
     sixthSensePulses_.clear();
     echolocationPulses_.clear();
+    transformationVfx_ = HexTransformationVfx{};
+    transformationFrameTimer_ = 0.0f;
+    transformationHexId_.clear();
+    transformationAltar_ = nullptr;
+    transformationAltarPosition_ = Vec2{};
+    transformationPactActivated_ = false;
+    player_.setMovementLocked(false);
     echolocationTimer_ = 0.0f;
     echolocationActiveLast_ = false;
     sixthSenseSoundCooldown_ = 0.0f;
@@ -229,6 +237,20 @@ void Game::handleEvent(const SDL_Event& event) {
 
     if (ui_.isBlockingGameplay()) {
         ui_.handleEvent(event, renderer_, player_, worldMap_, hexSystem_, notebook_, audio_);
+        if (const auto selection = ui_.consumeHexSelectionRequest();
+            selection.has_value()) {
+            transformationVfx_ = HexTransformationVfx{true, 1};
+            transformationFrameTimer_ = 0.0f;
+            transformationHexId_ = selection->hexId;
+            transformationAltar_ = selection->altar;
+            transformationAltarPosition_ = selection->altarPosition;
+            transformationPactActivated_ = false;
+            transformationVfx_.altarPositionWorld = selection->altarPosition;
+            transformationVfx_.playerPositionWorld = player_.position();
+            transformationVfx_.elapsedSeconds = 0.0f;
+            player_.setMovementLocked(true);
+            renderer25d_.triggerCameraShake(3.0f, 0.65f);
+        }
         Vec2 alarmWavePos{};
         if (ui_.consumeAlarmActivatedWave(alarmWavePos)) {
             noiseRings_.push_back(NoiseRingVfx{alarmWavePos, 920.0f, 1.15f, 1.15f});
@@ -244,6 +266,10 @@ void Game::handleEvent(const SDL_Event& event) {
             restartRun();
             return;
         }
+        return;
+    }
+
+    if (transformationVfx_.active) {
         return;
     }
 
@@ -1035,6 +1061,7 @@ void Game::update(double deltaSeconds) {
     }
 
     updateVfx(dt);
+    updateHexTransformation(dt);
 
     const bool* keyboardState = SDL_GetKeyboardState(nullptr);
     player_.handleInput(keyboardState);
@@ -1092,6 +1119,70 @@ void Game::update(double deltaSeconds) {
     player_.updateAim(renderer25d_.screenToWorld(mouseRenderPos_));
 }
 
+void Game::updateHexTransformation(float dt) {
+    if (!transformationVfx_.active) {
+        return;
+    }
+
+    transformationVfx_.elapsedSeconds += std::max(0.0f, dt);
+    transformationFrameTimer_ += std::max(0.0f, dt);
+    if (transformationFrameTimer_ < kHexTransformationFrameDuration) {
+        return;
+    }
+    transformationFrameTimer_ = 0.0f;
+
+    if (transformationVfx_.frame < 4) {
+        ++transformationVfx_.frame;
+        if (transformationVfx_.frame == 4 &&
+            !transformationPactActivated_ &&
+            !activateTransformationPact()) {
+            finishHexTransformation();
+        }
+        return;
+    }
+
+    finishHexTransformation();
+}
+
+bool Game::activateTransformationPact() {
+    if (!hexSystem_.activateHex(transformationHexId_)) {
+        std::fprintf(stderr,
+                     "[Game] Could not activate pact '%s' during its transformation.\n",
+                     transformationHexId_.c_str());
+        if (transformationAltar_ != nullptr) {
+            transformationAltar_->used = false;
+        }
+        transientPromptText_ = "[PAKT NIEDOSTEPNY]";
+        transientPromptPos_ = player_.position();
+        transientPromptTimer_ = 1.8f;
+        return false;
+    }
+
+    player_.recalculateHexEffects(hexSystem_);
+    std::vector<ItemInstance> overflow = player_.inventory().takeOverflowItems();
+    for (std::size_t i = 0; i < overflow.size(); ++i) {
+        const float ox =
+            (i % 2 == 0 ? -1.0f : 1.0f) *
+            (24.0f + 10.0f * static_cast<float>(i / 2));
+        const float oy = 26.0f + 7.0f * static_cast<float>(i);
+        worldMap_.spawnGroundItem(
+            transformationAltarPosition_ + Vec2{ox, oy}, overflow[i]);
+    }
+    ui_.onHexActivated(player_);
+    transformationPactActivated_ = true;
+    return true;
+}
+
+void Game::finishHexTransformation() {
+    player_.setMovementLocked(false);
+    transformationVfx_.active = false;
+    transformationFrameTimer_ = 0.0f;
+    transformationHexId_.clear();
+    transformationAltar_ = nullptr;
+    transformationAltarPosition_ = Vec2{};
+    transformationPactActivated_ = false;
+}
+
 void Game::render() {
     const SceneOverlayState overlay{
         &meleeSlashes_,
@@ -1103,6 +1194,7 @@ void Game::render() {
             ? &(*activeWorldPrompt_)
             : nullptr,
         ui_.isBlockingGameplay(),
+        transformationVfx_.active ? &transformationVfx_ : nullptr,
     };
 
     renderer25d_.renderScene(

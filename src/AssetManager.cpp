@@ -71,6 +71,20 @@ std::string AssetManager::resolvePathUtf8(const std::string& relativePath) const
 }
 
 bool AssetManager::loadAll() {
+    const auto loadPixelTexture = [this](const char* key, const char* path) {
+        if (!loadOptionalTexture(key, path)) {
+            return;
+        }
+        const Texture* texture = getTexture(key);
+        if (texture != nullptr && texture->valid() &&
+            !SDL_SetTextureScaleMode(texture->get(), SDL_SCALEMODE_NEAREST)) {
+            std::fprintf(stderr,
+                         "[AssetManager] Could not set nearest-neighbor scaling for '%s': %s\n",
+                         path,
+                         SDL_GetError());
+        }
+    };
+
     struct FallbackTextureEntry {
         const char* key;
         std::initializer_list<const char*> candidates;
@@ -171,7 +185,7 @@ bool AssetManager::loadAll() {
                               set.folder,
                               kDirectionFiles[dir],
                               frame);
-                loadOptionalTexture(key, path);
+                loadPixelTexture(key, path);
             }
         }
     }
@@ -193,8 +207,61 @@ bool AssetManager::loadAll() {
             std::snprintf(key, sizeof(key), "%s_%s", set.keyPrefix, dir);
             std::snprintf(
                 path, sizeof(path), "textures/spoczynek/%s_%s.png", set.filePrefix, dir);
-            loadOptionalTexture(key, path);
+            loadPixelTexture(key, path);
         }
+    }
+
+    struct HexOverlaySet {
+        const char* key;
+        const char* directory;
+        const char* filePrefix;
+    };
+    static constexpr HexOverlaySet kHexOverlaySets[] = {
+        {"eye", "oko", "oko"},
+        {"hand", "reka", "reka"},
+        {"veins", "zyly", "zyly"},
+    };
+    for (const auto& set : kHexOverlaySets) {
+        for (const char* state : {"idle", "chod_przod", "chod_lewo", "chod_prawo", "chod_tyl"}) {
+            char key[64]{};
+            char path[160]{};
+            std::snprintf(key, sizeof(key), "hex_overlay_%s_%s", set.key, state);
+            std::snprintf(path,
+                          sizeof(path),
+                          "textures/nakladki_5_stanow_v2_64x64/%s/%s_%s.png",
+                          set.directory,
+                          set.filePrefix,
+                          state);
+            loadPixelTexture(key, path);
+        }
+    }
+
+    for (std::size_t dir = 0; dir < kDirectionKeys.size(); ++dir) {
+        for (int frame = 1; frame <= 4; ++frame) {
+            char key[64]{};
+            char path[160]{};
+            std::snprintf(key,
+                          sizeof(key),
+                          "hex_transform_%s_%d",
+                          kDirectionKeys[dir],
+                          frame);
+            std::snprintf(path,
+                          sizeof(path),
+                          "textures/przemiana_idle_64x64/klatki/przemiana_%s_%d.png",
+                          kDirectionFiles[dir],
+                          frame);
+            loadPixelTexture(key, path);
+        }
+    }
+    for (int frame = 1; frame <= 4; ++frame) {
+        char key[64]{};
+        char path[128]{};
+        std::snprintf(key, sizeof(key), "hex_transform_overlay_%d", frame);
+        std::snprintf(path,
+                      sizeof(path),
+                      "textures/przemiana_idle_64x64/nakladki/nakladka_przemiany_%d.png",
+                      frame);
+        loadPixelTexture(key, path);
     }
 
     // Enemy animation frames. The common enemy (slimak) has directional walk and

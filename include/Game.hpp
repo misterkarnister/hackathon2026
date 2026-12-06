@@ -49,6 +49,9 @@ private:
     void updateVfx(float dt);
     void updateEcholocation(float dt);
     void updateSixthSense(float dt);
+    void updateHexTransformation(float dt);
+    bool activateTransformationPact();
+    void finishHexTransformation();
     void updateGlassTraps(float dt);
     void updateWorldPrompt();
     void updateMusic(float dt);
@@ -91,6 +94,12 @@ private:
     std::vector<NoiseRingVfx> noiseRings_;
     std::vector<SixthSensePulseVfx> sixthSensePulses_;
     std::vector<EcholocationPulseVfx> echolocationPulses_;
+    HexTransformationVfx transformationVfx_{};
+    float transformationFrameTimer_ = 0.0f;
+    std::string transformationHexId_;
+    InteractiveObject* transformationAltar_ = nullptr;
+    Vec2 transformationAltarPosition_{};
+    bool transformationPactActivated_ = false;
 
     std::optional<WorldPrompt> activeWorldPrompt_;
     std::string transientPromptText_;

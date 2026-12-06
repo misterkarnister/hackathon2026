@@ -54,6 +54,14 @@ struct EcholocationPulseVfx {
     float duration = 2.0f;
 };
 
+struct HexTransformationVfx {
+    bool active = false;
+    int frame = 1;
+    Vec2 altarPositionWorld{};
+    Vec2 playerPositionWorld{};
+    float elapsedSeconds = 0.0f;
+};
+
 struct WorldPrompt {
     Vec2 worldPos{};
     std::string text;
@@ -67,6 +75,7 @@ struct SceneOverlayState {
     const std::vector<EcholocationPulseVfx>* echolocationPulses = nullptr;
     const WorldPrompt* worldPrompt = nullptr;
     bool hideReticle = false;
+    const HexTransformationVfx* transformation = nullptr;
 };
 
 class Renderer25D {
@@ -171,7 +180,9 @@ private:
     void renderClosedDoorBlock(const WorldDoor& door, const AssetManager& assets);
     void renderInteractiveProp(const InteractiveObject& prop, const AssetManager& assets);
     void renderEnemy(const Enemy& enemy, const AssetManager& assets);
-    void renderPlayer(const Player& player, const AssetManager& assets);
+    void renderPlayer(const Player& player,
+                      const AssetManager& assets,
+                      const HexTransformationVfx* transformation);
     void renderCombatWorldVfx(const SceneOverlayState& overlay);
     void renderLightingPass(const Room& room,
                             const Player& player,
