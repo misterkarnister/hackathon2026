@@ -79,7 +79,6 @@ keypad 41 22 8105 morgue_lock Terminal Prosektorium
 
 # Starting Cell (Cela Przebudzenia) - Intro Note (test altars removed; 3 unique altars on map)
 note  6 15 note_01
-hex_altar 9 15 zmiazdzona_dlon
 hex_altar 9 19 wypalone_zyly
 
 # Safe Room #1 (Azyl Stroza) - Chest + Medkit #1 + Keeper Journal + Hex Altar #1 (utracone_oko)
