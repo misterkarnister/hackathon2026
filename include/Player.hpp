@@ -20,7 +20,6 @@ public:
     enum class AttackAnimation {
         None,
         Melee,
-        Pistol,
     };
 
     static constexpr int kWalkFrameCount = 4;

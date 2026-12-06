@@ -24,6 +24,8 @@ struct MeleeSlashVfx {
     float range = 76.0f;
     float timer = 0.0f;
     float duration = 0.16f;
+    // Tint driven by the active hex pact so each curse reads differently.
+    SDL_FColor color{0.92f, 0.95f, 1.0f, 1.0f};
 };
 
 struct BulletTracerVfx {
@@ -193,6 +195,13 @@ private:
                       const AssetManager& assets,
                       const HexTransformationVfx* transformation);
     void renderCombatWorldVfx(const SceneOverlayState& overlay);
+    void renderMeleePactOverlays(const Player& player,
+                                 const AssetManager& assets,
+                                 const SDL_FRect& attackRect,
+                                 const SDL_FRect& source,
+                                 float spriteScale,
+                                 int faceRow,
+                                 int frameColumn);
     void renderLightingPass(const Room& room,
                             const Player& player,
                             const AssetManager& assets,

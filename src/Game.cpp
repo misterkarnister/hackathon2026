@@ -481,12 +481,25 @@ void Game::performMeleeAttack(const ItemInstance& weapon) {
     const Vec2 attackOrigin{player_.position().x, player_.position().y - 18.0f};
     const Vec2 aimDir = player_.aimDirection();
 
+    // Each pact brands the swing with its own colour so the hex feels present
+    // even when several overlays are layered on the body.
+    SDL_FColor slashColor{0.92f, 0.95f, 1.0f, 1.0f};
+    const PlayerHexBonuses& bonuses = player_.hexBonuses();
+    if (bonuses.overlayEyeActive) {
+        slashColor = SDL_FColor{1.00f, 0.16f, 0.14f, 1.0f};
+    } else if (bonuses.overlayVeinsActive) {
+        slashColor = SDL_FColor{0.96f, 0.20f, 0.34f, 1.0f};
+    } else if (bonuses.overlayHandActive) {
+        slashColor = SDL_FColor{1.00f, 0.86f, 0.62f, 1.0f};
+    }
+
     meleeSlashes_.push_back(MeleeSlashVfx{
         attackOrigin,
         player_.aimAngleRadians(),
         weapon.range,
         0.16f,
         0.16f,
+        slashColor,
     });
 
     worldMap_.emitNoise(player_.position(), kMeleeRustleRadius);
@@ -549,8 +562,8 @@ void Game::performPistolAttack(const ItemInstance& weapon) {
     }
 
     player_.startAttackCooldown(kPistolCooldownSeconds);
-    player_.startAttackAnimation(
-        Player::AttackAnimation::Pistol, player_.aimDirection(), kPistolCooldownSeconds);
+    // Firing no longer plays a dedicated attack sheet; the pistol stays in the
+    // normal walk/idle pose while the shot VFX and damage resolve.
     audio_.playSfx("gunshot", 0.855f);
 
     const Vec2 shotOrigin = player_.flashlightOriginWorld();
