@@ -293,6 +293,13 @@ bool Renderer25D::isWorldPositionVisible(const Room& room,
                                          const Player& player,
                                          const SceneOverlayState& overlay,
                                          Vec2 worldPos) const {
+    if (overlay.menuBackground) {
+        // The title screen keeps the player's darkness. No dynamic world objects
+        // (hex altars, glass, props, enemies, notes, items) are drawn there, so
+        // the flythrough only shows the dim static architecture.
+        return false;
+    }
+
     if (isPointInFlashlightCone(room, player, worldPos)) {
         return true;
     }
@@ -2468,6 +2475,21 @@ void Renderer25D::renderLightingPass(const Room& room,
     SDL_SetRenderDrawColor(renderer_, 5, 7, 10, 255);
     SDL_RenderClear(renderer_);
 
+    if (overlay.menuBackground) {
+        // Title flythrough: same near-black lightmap as gameplay, with only the
+        // soft player aura at the camera focus. No flashlight cone, no fog
+        // memory, and no dynamic objects are revealed.
+        const Vec2 focus = worldToScreen(cameraWorld_);
+        renderProceduralRadialGlow(
+            focus, kPlayerAuraRadius, SDL_FColor{0.56f, 0.56f, 0.62f, 1.0f});
+        renderProceduralRadialGlow(
+            focus, kPlayerCoreGlowRadius, SDL_FColor{0.52f, 0.50f, 0.44f, 1.0f});
+
+        SDL_SetRenderTarget(renderer_, nullptr);
+        SDL_RenderTexture(renderer_, lightmapTexture_, nullptr, nullptr);
+        return;
+    }
+
     const Vec2 fogTopLeft = screenToWorld(Vec2{0.0f, 0.0f});
     const Vec2 fogBottomRight =
         screenToWorld(Vec2{static_cast<float>(outputWidth),
@@ -2782,7 +2804,9 @@ void Renderer25D::renderScene(const Room& room,
         room.height() - 1,
         static_cast<int>(std::ceil(bottomRightWorld.y / Room::kTileSize)));
 
-    updateFogOfWar(room, player, overlay);
+    if (!overlay.menuBackground) {
+        updateFogOfWar(room, player, overlay);
+    }
 
     // Pass 1: Floor, open thresholds, AO shadows, corpses, notes, and ground items
     renderFloorPass(room, assets, player, overlay, minTx, maxTx, minTy, maxTy);
@@ -2853,15 +2877,17 @@ void Renderer25D::renderScene(const Room& room,
         }
     }
 
-    renderQueue_.push_back(RenderItem{
-        player.position().y,
-        RenderKind::Player,
-        0,
-        0,
-        nullptr,
-        nullptr,
-        nullptr,
-    });
+    if (!overlay.menuBackground) {
+        renderQueue_.push_back(RenderItem{
+            player.position().y,
+            RenderKind::Player,
+            0,
+            0,
+            nullptr,
+            nullptr,
+            nullptr,
+        });
+    }
 
     std::stable_sort(renderQueue_.begin(),
                      renderQueue_.end(),
@@ -2897,8 +2923,13 @@ void Renderer25D::renderScene(const Room& room,
 
     renderCombatWorldVfx(overlay);
 
-    // Pass 3: 100% Pitch-Black Darkness Mask + Raycasted Flashlight Cone
+    // Pass 3: 100% Pitch-Black Darkness Mask + Raycasted Flashlight Cone.
+    // The title flythrough uses the same darkness mask (menu branch inside).
     renderLightingPass(room, player, assets, overlay, viewportWidth_, viewportHeight_);
+
+    if (overlay.menuBackground) {
+        return;
+    }
 
     // Pass 4: Acoustic gunshot waves + Sixth Sense pulses ON TOP of darkness (no HUD bars!)
     renderNoiseRingsPass(overlay);

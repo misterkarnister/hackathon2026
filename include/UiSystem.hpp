@@ -24,6 +24,7 @@ class Room;
 
 enum class UiMode : std::uint8_t {
     None = 0,
+    MainMenu,
     TitleIntro,
     PauseMenu,
     ChestStorage,
@@ -47,6 +48,7 @@ public:
 
     UiSystem() = default;
 
+    void showMainMenu();
     void showTitleIntro();
     void resetForNewRun(bool showIntro);
     void updateVisuals(float deltaSeconds);
@@ -125,6 +127,7 @@ private:
                                 AudioManager& audio);
     void handleEndingScreenClick(Vec2 mousePos, int viewW, int viewH);
 
+    void renderMainMenu(SDL_Renderer* renderer, int viewW, int viewH);
     void renderTitleIntro(SDL_Renderer* renderer, int viewW, int viewH);
     void renderPauseMenu(SDL_Renderer* renderer,
                          int viewW,
@@ -195,8 +198,9 @@ private:
                       const ItemInstance& item,
                       const SDL_FRect& rect) const;
 
-    UiMode mode_ = UiMode::TitleIntro;
+    UiMode mode_ = UiMode::MainMenu;
     MenuTab activeTab_ = MenuTab::Inventory;
+    int mainMenuSelection_ = 0;
 
     std::size_t selectedInvSlot_ = 0;
     std::size_t selectedNoteIndex_ = 0;
